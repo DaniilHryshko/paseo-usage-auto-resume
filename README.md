@@ -1,39 +1,54 @@
 # Usage Auto Resume
 
+**Let Auto Resume handle the wait for usage limits to reset.**
+
+If Codex, Claude, Antigravity or OpenCode hits a usage limit in the middle of a task, you can step away. This [Paseo](https://paseo.sh) plugin asks the same agent to pick up where it left off, so you don’t have to come back just to type “continue.”
+
 [한국어](README.ko.md)
 
-When a usage limit stops your agent, this [Paseo](https://paseo.sh) plugin schedules a message asking it to continue unfinished work in the same conversation. You can step away without coming back just to type “continue.”
+![Auto Resume in Paseo with reservations grouped by day and recent activity](assets/auto-resume.png)
 
-![Auto Resume in Paseo with sample reservations grouped by day and recent activity](assets/auto-resume.png)
+*Paseo web app with sample reservations.*
+
+## How it works
+
+The plugin schedules a resume in the same conversation. **Auto Resume** groups upcoming resumes by day across providers and workspaces.
+
+- **Step away.** You can close the app. Keep the computer running the Paseo daemon awake. Reservations survive daemon and plugin restarts.
+- **Come back early.** Send your own message to cancel the pending resume, or choose **Resume now** if the limit has already lifted.
+
+At the scheduled time, the plugin checks whether it can send the message. If the agent needs your approval or input, the resume is canceled. Archiving the agent also cancels it.
 
 ## Requirements
 
-Use **Paseo app and daemon 0.16.0 or later**. Enable plugins in **Settings → Plugins**. Keep the daemon host awake and sign in to the provider CLI there.
+- **Paseo app and daemon 0.16.0 or later** with plugins enabled in **Settings → Plugins**.
+- Sign in to the provider CLI on the daemon host or configure a [trusted gateway](#trusted-gateways) for Claude or Codex.
+- **OpenCode 2.2.2 or later** for OpenCode agents.
 
-| Provider | Supported use |
+| Provider | Before sending |
 | --- | --- |
-| Codex | ChatGPT subscriptions, including workspace access tokens. Reopening Paseo 0.16 conversations on 0.17+ requires Codex CLI 0.121.0 or later. |
-| Claude | claude.ai subscriptions, including setup tokens |
-| Antigravity | Non-API sessions. On Paseo 0.17+, include `acp` in custom launch commands. |
-| OpenCode | Go and models with a recorded free-usage limit. Requires OpenCode 2.2.2 or later. |
+| Codex | Checks remaining ChatGPT usage, including for workspace access tokens. |
+| Claude | Checks remaining claude.ai usage. If a setup token lacks permission to read usage, the plugin follows the limit notice. |
+| Antigravity | Follows the limit notice without a quota check. |
+| OpenCode | Checks Go usage. For free models, uses the free-usage limit and reset information recorded by OpenCode. |
 
-Known API billing routes are excluded. Claude and Codex can also use a [trusted gateway](#trusted-gateways). See [account verification](docs/accounts.md) for supported sign-ins and usage checks.
+The plugin excludes known API billing routes. Parent agents manage their own subagents. See [account verification](docs/accounts.md) for supported sign-ins and exceptions.
+
+On Paseo 0.17+, include `acp` in custom Antigravity launch commands. Reopening a Codex conversation from Paseo 0.16 on 0.17+ requires Codex CLI 0.121.0 or later.
 
 ## Install
 
-Run on each host where you want agents to resume.
+Run on each machine hosting agents you want to resume.
 
 ```bash
 paseo plugin install github:babo-jeonguk/paseo-usage-auto-resume
 ```
 
-## How it works
-
-Open **Auto Resume** in the sidebar. A reservation appears when an eligible agent stops at a usage limit. Reservations survive daemon and plugin restarts. You can close the app while the daemon keeps running.
-
-At the scheduled time, the plugin checks whether it can send the message. If account or usage verification is pending, the time shown is the next check. If you send a message yourself or archive the agent, the pending resume is canceled. It also cancels if the agent needs permission or input when the resume is due.
+Open **Auto Resume** in the sidebar. An empty list is normal when nothing is scheduled. Keep using your agents as usual.
 
 ## Manage resumes
+
+If you see **Waiting for account verification** or **Waiting for usage verification**, the time shown is the next check. The plugin waits for verification before sending.
 
 | Action | In Auto Resume |
 | --- | --- |
@@ -60,7 +75,7 @@ Open **Settings → Plugins → Usage Auto Resume**.
 
 ### Trusted gateways
 
-**Verify subscription billing before trusting a gateway.** The plugin cannot verify billing behind a gateway, and automatic resumes may incur charges.
+**Verify subscription billing before trusting a gateway.** The plugin cannot verify billing behind a gateway, and automatic resumes may incur charges. Trusted gateways follow the limit notice. For codex-lb, the plugin also checks usage when available.
 
 1. Under the Claude or Codex provider, check **Trusted gateways → Configured endpoints**. A suggestion alone grants no trust.
 2. If the address is missing, open **Advanced → Trusted gateways**, choose the provider and select **Add gateway**. Enter the full base URL including any custom path. Leave out secrets.
@@ -80,13 +95,13 @@ Some Antigravity versions can report an earlier failure after a successful reply
 
 ## Update and remove
 
-Update the plugin with
+To update, run the following command on the daemon host.
 
 ```bash
 paseo plugin update usage-auto-resume
 ```
 
-Remove the plugin and its settings with
+To remove the plugin and its settings, run the following command.
 
 ```bash
 paseo plugin remove usage-auto-resume
