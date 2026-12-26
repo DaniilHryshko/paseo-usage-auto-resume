@@ -1,27 +1,46 @@
 # Coding standards
 
-Rules for reviewing a change in this repository. Each one is a judgement call; cite it by its heading.
+For each finding, cite the heading, identify the decision or guarantee at risk and explain how the change breaks it. Check paths that pass [lint](eslint.config.mjs) but defeat the intent of a rule.
 
-## Documentation tiers
+## Ownership
 
-Each user-visible behavior has one precise description, in `docs/behavior.md`.
-
-- `README.md`, `README.ko.md` and `OVERVIEW.md` are for users and the registry listing. They hold only what matters to a user: what the plugin provides, how to install, use, update and remove it, its controls and settings, and what data it touches. They change when a feature, control or term is added, removed or renamed, or a headline rule changes (such as what cancels a reservation). How a feature works at the development level, such as check order, timing, counts or events, is a finding there.
-- Edge cases, races, event ordering and exceptions to a rule belong in `docs/behavior.md`. Such a sentence added to a README or `OVERVIEW.md` is a finding: move it to `docs/behavior.md`.
-- `docs/behavior.md` is what the code is checked against. A behavior change without a matching `docs/behavior.md` change, or a sentence there broader than the code, is a finding. A README or `OVERVIEW.md` that says less than `docs/behavior.md` is not.
+Give each policy one owner. Trace all entry points that make the same decision. Flag independent interpretations that can drift, including copies hidden behind different names. Keep differences in inputs and authority explicit. Sharing a decision does not make one caller's observations valid for another.
 
 ## Import direction
 
-Imports between the folders of `server/`, `client/` and `shared/` go one way, as [development](docs/development.md#how-the-plugin-works) describes. Lint rejects one against it and a folder without a place in the order (`eslint.config.mjs`). A form lint does not see, such as a path built at run time, still breaks the rule and is a finding.
+Follow the dependency order in [eslint.config.mjs](eslint.config.mjs) for every way code is loaded. Trace indirect dependencies through re-exports, runtime resolution and shared abstractions. Flag a lower layer that needs to know its caller's implementation or a shared layer that requires one host.
+
+## State changes
+
+Identify the subject of a change, the state it assumes and the point where it takes effect. Check what can change while work is pending. Reject writes that can affect a replacement, erase an unrelated edit or apply a stale decision. Enforce the preconditions where the write is accepted.
+
+For external effects, trace interruption and replay on both sides of the call. Require a defined outcome when success is unknown. Flag recovery that can repeat an effect or discard newer work.
+
+## Evidence and authority
+
+Trace permission to act back to the evidence for this agent, session and route. Keep absence, failed verification and confirmed rejection distinct wherever they require different outcomes. Flag fallbacks that broaden authority or expose data beyond the purpose for which it was obtained. Include failure reports and persistent state in that review.
+
+## Tests
+
+A test should fail when the promised outcome breaks and survive a change in how it is achieved. Flag assertions that can pass on pre-existing state, depend on incidental scheduling or derive the expected result from the decision under test. Ground assumptions about external systems in independently observed behavior.
 
 ## Comments
 
-Comments are not guaranteed to stay current when code changes, agents imitate surrounding comments as vetted conventions, and every comment line costs context whenever an agent opens a file. Keep only what cannot be read from the code itself.
+Express constraints through names, types and tests wherever possible. Keep a comment only for a reason, external constraint or attribution that would otherwise be lost at that site. Flag comments that excuse a fragile design or substitute for enforcing its constraints. Keep change history in version control and name tests for the behavior they protect.
 
-- **Automated checks live in `eslint.config.mjs`.** Lint enforces `comments/no-history-comment`, `comments/no-separator-comment` and `comments/max-comment-lines` on all JS/TS files, and `comments/no-history-title` on test, suite and step titles.
-- **Keep change history out of comments and test titles.** Past behavior, review rounds and delivery scope belong in git history and PR descriptions; titles state the guarded behavior. History told without a number is a finding.
-- **Place contracts in stronger homes first.** Enforce and record contracts in order of strength: types and names, then tests, then `docs/behavior.md`. Comments are for single-site facts that fit none of those.
-- **Keep surviving comments brief and focused on "why".** They explain facts invisible in code: external constraints, reasons for counterintuitive choices, or the basis for a constant or threshold.
-- **Do not defend workarounds with comments.** Fix a fragile pattern at the root, or enforce its constraints structurally or with lint. A comment that excuses it teaches agents to copy the workaround as convention.
+## Documentation tiers
 
-For every added comment, ask what would be lost if it were deleted and whether types, tests or docs already cover it; remove it if nothing is lost.
+Judge each addition by the decision its reader needs to make.
+
+| Document | Responsibility |
+| --- | --- |
+| [Overview](OVERVIEW.md) | Decide whether to install from the registry. |
+| [English](README.md) and [Korean](README.ko.md) READMEs | Set up, operate and remove the plugin with the same understanding of costs, controls and data use. |
+| [Behavior](docs/behavior.md) and its linked specifications | Determine the required outcome, including exceptions, ordering and races. |
+| [Troubleshooting](docs/troubleshooting.md) | Choose the next action from an observed symptom. |
+| [Development](docs/development.md) | Locate the owner of a change and choose how to verify it. |
+
+- **Accuracy.** Trace changed outcomes to the specification, implementation and tests. Flag missing or contradictory rules. Update affected user guidance when capabilities, terms, controls or consequences change. A summary may omit detail only if the omission preserves the reader's decision.
+- **Single purpose.** Keep each rule in one authoritative place. Link to it when another task needs its details. Flag parallel definitions, inventories copied from configuration and prose that repeats a diagram.
+- **Durability.** Describe observable guarantees and constraints. If a behavior-preserving refactor would invalidate a passage, keep the detail only where readers need it to perform a specific task.
+- **Clarity.** Prefer ASCII diagrams for paths and relationships, tables for competing conditions and ordered steps for procedures. Check that labels, branches and stated scope preserve the distinctions that affect the result. Remove material whose deletion changes no decision or action.

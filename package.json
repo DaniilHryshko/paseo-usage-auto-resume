@@ -23,6 +23,8 @@
     "server/",
     "shared/",
     "docs/behavior.md",
+    "docs/accounts.md",
+    "docs/troubleshooting.md",
     "docs/development.md",
     "assets/"
   ],

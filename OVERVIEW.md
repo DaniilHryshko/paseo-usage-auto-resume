@@ -1,17 +1,23 @@
-Usage Auto Resume asks the same Codex, Claude, Antigravity, or OpenCode agent to continue its unfinished work once a usage limit resets, so you don't have to come back just to send "continue". For Codex and Claude it first checks that your subscription has usage left. A Claude setup token, which cannot read usage, follows the limit message instead. Antigravity follows the limit message. For OpenCode, Go checks its usage windows, and free models wait for the reset OpenCode recorded with the free-usage limit.
+**Let Auto Resume handle the wait for usage limits to reset.**
 
-The Auto Resume screen in the sidebar lists upcoming resumes by day, with their conversation, provider and workspace. Skip a resume, delay it, pick another time, add instructions for that continue, or turn every shown resume off at once. Recent activity shows how resumes ended over the last 24 hours. A conversation with a resume also gets an Auto Resume button next to its message box, to manage it in place or resume right away when a limit lifts early.
+When Codex, Claude, Antigravity or OpenCode hits a usage limit halfway through a task, you don’t have to come back just to type “continue.” Usage Auto Resume schedules a message asking the same agent to finish the work in the same conversation. The plugin leaves Paseo subagents to their parent and never resumes them directly.
 
-In the plugin's settings you can choose which providers are resumed, trust the gateways a Claude or Codex provider uses, include the agents Paseo hides as background (off by default), and change the message sent to the agent. Under Labs, an optional switch (off by default) retries a turn up to three times after the provider reports it is overloaded.
+You can close the app while the Paseo daemon keeps running. If you come back early and send your own message, the scheduled resume is canceled. Archiving the agent also cancels it. If the agent needs your approval or input when the resume is due, the plugin cancels it.
 
-## Setup
+- **See what’s next.** Open **Auto Resume** in the sidebar for upcoming resumes across providers and workspaces. Check **Recent activity** to see how earlier attempts ended.
+- **Adjust a resume.** Skip it, move it or add one-time instructions. If your limit lifts early, open **Auto Resume** beside the message box and choose **Resume now**.
+- **Set your defaults.** Choose providers and customize the continue message. Background agents and experimental overload retries are off by default.
 
-Requires Paseo daemon and app 0.16.0 or later, plugins enabled, the host kept awake, and the provider CLI signed in on the daemon host or set up to use a trusted gateway, described below. OpenCode 2.2.2 or later is required for OpenCode agents. Agents billed through an API key or another billing route are not resumed. Subagents created by another agent are never resumed; their parent agent manages them.
+## Requirements
 
-Claude and Codex providers with suggested or saved gateways show a Trusted gateways row. To add a missing address, open Advanced → Trusted gateways, choose the provider and select Add gateway. A shield with a check mark identifies trusted addresses. Open the ⋯ menu to edit an address or remove trust. A suggestion grants no trust. Confirm subscription billing before trusting a URL. The plugin can't verify billing and resumes may incur charges. Agents on a trusted gateway follow the limit message, and a codex-lb gateway's own usage is checked when it can be read.
+Use Paseo app and daemon **0.16.0 or later** with plugins enabled. Keep the daemon host awake. Sign in to the provider CLI there or configure a trusted Claude or Codex gateway.
 
-Sending your own message to an agent, or archiving it, cancels its resume, as does the agent waiting for permission when the resume is due.
+For direct subscriptions, the plugin checks ChatGPT, claude.ai and OpenCode Go usage before sending. If Claude confirms that a setup token cannot read the profile, the plugin follows the limit notice instead. Other verification failures delay the resume. Antigravity follows the limit notice. OpenCode free models rely on recorded free-usage limits. OpenCode requires **2.2.2 or later**.
 
-## Your data
+## Privacy and billing
 
-The plugin reads agent state, recent limit messages and when recent prompts were sent, provider CLI sign-ins and OpenCode's local database and auth file on the daemon host. Usage checks contact the provider's account service, or a trusted codex-lb gateway, without using model turns. Sign-in tokens, gateway keys and OpenCode's Console or Go keys are never saved or logged. Reservations, extra instructions and a changed continue message are stored on the daemon host; extra instructions are deleted once sent. The daemon host also keeps the agent ID and provider when the plugin records a session route or CLI conflict. The continue message reaches your existing agent through Paseo, like a message you send yourself.
+The plugin reads agent activity, CLI sign-ins and, for OpenCode, local session and authentication data. Reservations, extra instructions, settings and recent activity are stored on the daemon host. Usage checks can contact providers. A trusted codex-lb gateway receives its configured key with each usage request. The plugin never saves or logs sign-in tokens, gateway keys or OpenCode keys.
+
+Resumed work can use tools and incur charges. Known API billing routes are excluded. Verify subscription billing before trusting a gateway. The plugin cannot verify it for you.
+
+See the [README](README.md) for setup, controls and troubleshooting.
