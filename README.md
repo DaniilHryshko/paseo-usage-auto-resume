@@ -28,7 +28,7 @@ At the scheduled time, the plugin checks whether it can send the message. If the
 | Provider | Before sending |
 | --- | --- |
 | Codex | Checks remaining ChatGPT usage, including for workspace access tokens. |
-| Claude | Checks remaining claude.ai usage. If a setup token lacks permission to read usage, the plugin follows the limit notice. |
+| Claude | Checks remaining claude.ai usage. If Claude confirms that a [setup token](docs/accounts.md#claude) cannot read the profile, the plugin follows the limit notice instead. Other verification failures delay the resume. |
 | Antigravity | Follows the limit notice without a quota check. |
 | OpenCode | Checks Go usage. For free models, uses the free-usage limit and reset information recorded by OpenCode. |
 
@@ -90,8 +90,8 @@ Some Antigravity versions can report an earlier failure after a successful reply
 ## Privacy and billing
 
 - **Local access.** The plugin reads agent state, recent limit messages, prompt times and CLI sign-ins. For OpenCode it also reads the local session database and, when needed, the authentication file.
-- **Storage.** Reservations, extra instructions, settings, recent activity and route conflicts stay on the daemon host. Extra instructions are deleted from the reservation after sending. The plugin never saves or logs sign-in tokens, gateway keys or OpenCode keys.
-- **Network and costs.** Account checks can contact providers or a trusted codex-lb gateway without using model turns. Paseo sends the continue message and extra instructions to your existing agent. Resumed work can use tools and incur charges.
+- **Storage.** Reservations, extra instructions, settings, recent activity and route conflicts are stored on the daemon host. Extra instructions are deleted from the reservation after sending. The plugin never saves or logs sign-in tokens, gateway keys or OpenCode keys.
+- **Network and costs.** Account checks can contact providers without using model turns. When checking usage through a trusted codex-lb gateway, the plugin sends that gateway its configured key. Paseo sends the continue message and extra instructions to your existing agent. Resumed work can use tools and incur charges.
 
 ## Update and remove
 

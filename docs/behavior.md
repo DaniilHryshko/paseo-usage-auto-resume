@@ -95,7 +95,7 @@ A completed turn counts as notification-only when its nonblank turn ID matches t
 
 ### Replanning
 
-Require readable provider settings, an enabled provider and an [eligible agent](#provider-and-agent-eligibility) still on the provider that reported the stop. Recheck after the account lookup before saving or clearing a record. Archive, deletion or a provider switch blocks the write. Only startup recovery or a timeline without provider IDs can defer an unreadable final agent check to delivery.
+Require readable provider settings, an enabled provider and an [eligible agent](#provider-and-agent-eligibility) still on the provider that reported the stop. Recheck the agent and its session after the account lookup, before saving or clearing a record. Archive, deletion or a provider switch blocks the write. Only startup recovery or a timeline without provider IDs can defer an unreadable final agent check to delivery.
 
 A new provider's stop replaces the former provider's record and resets its counters. Record a superseded pending reservation as `provider_changed`. A limit that reveals API billing instead cancels pending or clears sent records for its own provider only. Keep session evidence for subsequent stops.
 
@@ -174,7 +174,7 @@ Each stage waits from the failure that reserved it: 3, 10 and 25 minutes, each w
 
 A limit event converts a pending overload to a limit reservation, keeping its identity, switch, note and later user-chosen time under the normal replan rules. A limit stop after an overload send also leaves the overload sequence. A subsequent overload starts at stage 1. An overload in between neither advances nor restarts the [limit retry sequence](#scheduling-a-limit). Normal completion ends the chain. A sent record stays until a turn finishes, and Paseo records a continue as a user message, and the plugin does not record which message was its own, so a user's own message is not told from a continue: when a retry's turn is stopped or fails with another error and the user's next turn then ends in an overload, that turn takes the next stage, or gives up if the third retry was already sent. Limit continues are counted toward the 24-continue bound the same way.
 
-Planning checks identity and billing without querying usage. Apply the [delivery checks](#checks-before-sending) when the retry runs.
+Planning checks identity and billing. A Codex access token requires a rate-limit lookup to identify the account, but usage does not set the overload retry time. Apply the [delivery checks](#checks-before-sending) when the retry runs.
 
 The overload prompt is fixed, ignores the custom continue prompt, and asks the agent to review existing edits, tool results and subagent progress before resuming unfinished work. The reservation's note is appended and removed after sending. The built-in prompts avoid detector phrases. Arbitrary user notes are not rewritten.
 

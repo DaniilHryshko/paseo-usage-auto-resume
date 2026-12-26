@@ -1,6 +1,6 @@
 # Developing the plugin
 
-Use the [reservation rules](behavior.md) to determine the expected outcome and the [review standards](../CODING_STANDARDS.md) to evaluate a change.
+Use the [reservation rules](behavior.md) to determine the expected outcome and the [review standards](https://github.com/babo-jeonguk/paseo-usage-auto-resume/blob/main/CODING_STANDARDS.md) to evaluate a change.
 
 ## Local development
 
@@ -28,7 +28,7 @@ Paseo app (client/)                  Daemon (server/)
                     classify turn   verify route     own saved state
 ```
 
-The arrows show runtime interactions. The [lint configuration](../eslint.config.mjs) defines import direction. Give new folders a place there. Keep agreements between the app and daemon in `shared/`.
+The arrows show runtime interactions. The [lint configuration](https://github.com/babo-jeonguk/paseo-usage-auto-resume/blob/main/eslint.config.mjs) defines import direction. Give new folders a place there. Keep agreements between the app and daemon in `shared/`.
 
 ### Choosing where to change a rule
 
@@ -36,7 +36,7 @@ The arrows show runtime interactions. The [lint configuration](../eslint.config.
 - **Account checks.** Interpret provider configuration in `server/accounts/`. A suggestion, session opening and delivery can see different environments. Share interpretation across them and retain session evidence in `server/session/`.
 - **Reservation changes.** Coordinate hooks and requests in the resumer. Paseo exposes agents through hooks and requests and lacks a scheduler, so the daemon keeps its own persistent queue. Decide whether an update still applies inside the write in `server/reservations/`. Another event may have replaced the reservation while a check was running.
 - **Host integration.** Isolate Paseo API changes in `server/paseo/`. Use its scripted interface for isolated tests and the real adapter through the resumer for whole flows.
-- **Reservation UI.** Both views in `client/reservations/` reload after a change signal. Keep an open editor on the surface that owns it so replacing a row preserves the edit. Resolve project and workspace from the live agent. The UI calls the stored `note` **extra instructions**.
+- **Reservation UI.** Both views in `client/reservations/` reload after a change signal. Keep the editor on its owning surface so redrawing the same reservation preserves the draft. Close the editor when a different reservation replaces it. See [editing rules](behavior.md#editing-a-reservation) for time changes. Resolve project and workspace from the live agent. The UI calls the stored `note` **extra instructions**.
 - **Settings.** In `client/settings/`, edit only the affected settings document. Paseo replaces the whole document on save. Preserve unrelated fields and the revision needed to detect conflicting edits. Keep provider and prompt settings independently usable if one fails to load.
 
 ### Adding a provider
@@ -45,13 +45,13 @@ Start with `USAGE_SOURCES` in [shared settings](../shared/settings.ts). Follow t
 
 ## Choosing a check
 
-Follow the [verification rules](../AGENTS.md). Place tests beside the behavior they exercise and whole-flow tests in `server/`. The normal suite isolates provider homes from personal credentials.
+Follow the [verification rules](https://github.com/babo-jeonguk/paseo-usage-auto-resume/blob/main/AGENTS.md). Place tests beside the behavior they exercise and whole-flow tests in `server/`. The normal suite isolates provider homes from personal credentials.
 
 | Change | Additional evidence |
 | --- | --- |
 | CLI discovery, launch or login | Run `NATIVE_CLI=claude npm run test:native` or select `codex`. The installed CLI uses fixture logins in a temporary home. Check platform-specific behavior on the target OS. |
-| Paseo integration or release | Run the [isolated daemon simulation](../e2e/README.md). The development SDK may expose APIs missing from the minimum supported host. Exercise that host before relying on a new API. |
-| Upgrade compatibility | Use the [upgrade check](../e2e/README.md#upgrade-check) to carry reservations across host versions. |
+| Paseo integration or release | Run the [isolated daemon simulation](https://github.com/babo-jeonguk/paseo-usage-auto-resume/blob/main/e2e/README.md). The development SDK may expose APIs missing from the minimum supported host. Exercise that host before relying on a new API. |
+| Upgrade compatibility | Use the [upgrade check](https://github.com/babo-jeonguk/paseo-usage-auto-resume/blob/main/e2e/README.md#upgrade-check) to carry reservations across host versions. |
 | Overload detection | Compare final errors with the versioned [fixtures](../server/stops/fixtures/). For Claude, capture retry and streaming paths with `node e2e/claude-overload-capture.mjs --out <dir>`. |
 
 For an overload simulation, add `--overload 1` to the usual local E2E command. It instruments a copy of the checkout and collects fixtures under `--out`. Run upgrade and rollback separately. Historical error replay counts as failure. Keep CLI retry overrides confined to the harness.
