@@ -1,6 +1,8 @@
 import type { ComponentType } from "react";
 import type { PluginButtonContentProps, PluginButtonRegistration, PluginClientContext, PluginSubscriptionHandle } from "@getpaseo/plugin/client";
 import { changesSubscription, listScheduledRpc, type ScheduledJob } from "../../shared/rpc";
+import { listSwitchesRpc } from "../../shared/model-switch";
+import { offerPillLabel, switchPillLabel } from "./switch-labels";
 import { clockLabel, shortDay } from "./local-time";
 import { onScheduleChanged } from "./schedule-changes";
 
@@ -14,7 +16,38 @@ function composerLabel(job: ScheduledJob, now: number): string {
   return `${shortDay(job.dueAt, now) ?? "Resume"} ${time}`;
 }
 
-export function installConversationControls(client: PluginClientContext, Content: ComponentType<PluginButtonContentProps>) {
+interface Pills {
+  /** Tells the pills of one kind from those of another on the same agent. */
+  prefix: string;
+  title: string;
+  icon: string;
+  load(client: PluginClientContext): Promise<ReadonlyArray<{ agentId: string; workspaceId?: string | null; label: string }>>;
+}
+
+const RESERVATIONS: Pills = {
+  prefix: "resume",
+  title: "Auto Resume",
+  icon: "AlarmClock",
+  async load(client) {
+    const { jobs } = await client.rpc(listScheduledRpc, {});
+    return jobs.map((job) => ({ agentId: job.agentId, workspaceId: job.workspaceId, label: composerLabel(job, Date.now()) }));
+  },
+};
+
+export const SWITCHES: Pills = {
+  prefix: "switch",
+  title: "Continue on another model",
+  icon: "ArrowLeftRight",
+  async load(client) {
+    const { switches, offers } = await client.rpc(listSwitchesRpc, {});
+    return [
+      ...switches.map((entry) => ({ agentId: entry.agentId, workspaceId: entry.workspaceId, label: switchPillLabel(entry, Date.now()) })),
+      ...offers.map((offer) => ({ agentId: offer.agentId, workspaceId: offer.workspaceId, label: offerPillLabel(offer) })),
+    ];
+  },
+};
+
+export function installConversationControls(client: PluginClientContext, Content: ComponentType<PluginButtonContentProps>, pills: Pills = RESERVATIONS) {
   type Registration = { workspaceId: string; label: string; button: PluginButtonRegistration };
   const registrations = new Map<string, Registration>();
   let stopped = false;
@@ -32,13 +65,13 @@ export function installConversationControls(client: PluginClientContext, Content
     if (loading) { requested ||= invalidate; return; }
     loading = true;
     try {
-      const { jobs } = await client.rpc(listScheduledRpc, {});
-      // `requested` means that another read was asked for while `client.rpc` ran, because the reservations may have
+      const rows = await pills.load(client);
+      // `requested` means that another read was asked for while `pills.load` ran, because the reservations may have
       // changed. The answer may be older than that change and must not be shown; unless `stopped`, the list is read
       // again right after.
       if (stopped || requested) return;
       const seen = new Set<string>();
-      for (const job of jobs) {
+      for (const job of rows) {
         if (!job.workspaceId) continue;
         seen.add(job.agentId);
         let current = registrations.get(job.agentId);
@@ -47,16 +80,16 @@ export function installConversationControls(client: PluginClientContext, Content
           registrations.delete(job.agentId);
           current = undefined;
         }
-        const label = composerLabel(job, Date.now());
+        const { label } = job;
         if (current) updateLabel(current, label);
         else registrations.set(job.agentId, {
           workspaceId: job.workspaceId,
           label,
           button: client.addComposerPill({
-            id: `resume-${job.agentId}`,
+            id: `${pills.prefix}-${job.agentId}`,
             agentId: job.agentId,
             workspaceId: job.workspaceId,
-            button: { title: "Auto Resume", label, icon: "AlarmClock", behavior: { kind: "popover", Content } },
+            button: { title: pills.title, label, icon: pills.icon, behavior: { kind: "popover", Content } },
           }),
         });
       }

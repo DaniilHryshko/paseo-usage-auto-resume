@@ -2,14 +2,17 @@ import type { ScheduledJob } from "../../shared/rpc";
 import { rescheduleWindow, wholeMinuteAtOrAfter } from "../../shared/schedule";
 import { clockLabel } from "./local-time";
 
-export function tooEarlyLabel(job: ScheduledJob, earliest: number): string {
+/** What the time rules need. A reservation and a model switch both have it. */
+export type TimedRow = Pick<ScheduledJob, "dueAt" | "resetAt">;
+
+export function tooEarlyLabel(job: TimedRow, earliest: number): string {
   const at = clockLabel(new Date(wholeMinuteAtOrAfter(earliest)).toISOString());
   return job.resetAt ? `Too early — the limit resets at ${clockLabel(job.resetAt)}. Earliest is ${at}.` : `Too early — earliest is ${at}.`;
 }
 
 export const TOO_LATE = "Pick a time within 7 days.";
 
-export function rescheduleProblem(job: ScheduledJob, dueAt: string, now: number): string | null {
+export function rescheduleProblem(job: TimedRow, dueAt: string, now: number): string | null {
   const { earliest, latest } = rescheduleWindow(job.resetAt, now);
   const target = Date.parse(dueAt);
   if (target < earliest) return tooEarlyLabel(job, earliest);
@@ -35,4 +38,17 @@ export function delayChoices(job: ScheduledJob, now: number): DelayChoice[] {
     const dueAt = new Date(Date.parse(job.dueAt) + ms).toISOString();
     return { label, spoken, dueAt, problem: rescheduleProblem(job, dueAt, now) };
   });
+}
+
+/** Times counted from now, for the editor. The chips on a reservation count from its own time instead. */
+export function quickTimes(job: TimedRow, now: number): DelayChoice[] {
+  const { earliestMinute } = rescheduleWindow(job.resetAt, now);
+  const at = (label: string, spoken: string, time: number): DelayChoice => {
+    const dueAt = new Date(time).toISOString();
+    return { label, spoken, dueAt, problem: rescheduleProblem(job, dueAt, now) };
+  };
+  const reset = job.resetAt && Date.parse(job.resetAt) > now
+    ? [at("At reset", "When the limit resets", earliestMinute)] : [];
+  return [...reset, ...[1, 2, 5].map((hours) =>
+    at(`In ${hours}h`, `In ${hours} hour${hours === 1 ? "" : "s"}`, wholeMinuteAtOrAfter(now + hours * 3_600_000)))];
 }

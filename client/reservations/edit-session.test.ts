@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import type { ScheduledJob } from "../../shared/rpc";
-import { editorLocks, editSession, openEditor, readTimeField, type EditEvent, type EditSession } from "./edit-session";
+import { editorLocks, editSession, entryAt, openEditor, readTimeField, timeDraft, withHour, withMinute, type EditEvent, type EditSession } from "./edit-session";
 
 const DUE = "2026-10-06T05:02:00.000Z";
 const job = (fields: Partial<ScheduledJob> = {}): ScheduledJob => ({
@@ -159,16 +159,16 @@ const move = (date: Date) => ({ kind: "move", dueAt: date.toISOString() });
 test("a typed time is read on the chosen day in local time, and moves the reservation there", (t) => {
   const editor = timeEditor(t, job({ dueAt: on(9, 4, 13).toISOString() }));
   for (const [text, day, expected] of [
-    ["07:30", 1, on(7, 7, 30)], ["7:35", 1, on(7, 7, 35)], ["2215", 0, on(6, 22, 15)], ["705", 1, on(7, 7, 5)], [" 23:59 ", 3, on(9, 23, 59)],
+    ["07:30", 1, on(7, 7, 30)], ["7:35", 1, on(7, 7, 35)], ["2215", 0, on(6, 22, 15)], ["705", 1, on(7, 7, 5)], ["7.30", 1, on(7, 7, 30)], ["7 30", 1, on(7, 7, 30)], ["7", 1, on(7, 7, 0)], ["17", 1, on(7, 17, 0)], [" 23:59 ", 3, on(9, 23, 59)],
   ] as const) {
     editor.type(text, day);
     const field = editor.read();
     assert.deepEqual([field.feedback, field.disabled, field.save()], [time(expected), false, move(expected)], text);
   }
-  for (const bad of ["", "24:00", "12:60", "noon", "1:2", "12:345", "7.30"]) {
+  for (const bad of ["", "24:00", "12:60", "noon", "1:2", "12:345"]) {
     editor.type(bad, 0);
     const field = editor.read();
-    assert.deepEqual([field.feedback, field.disabled, field.save()], [{ kind: "problem", message: "Enter a time like 07:30." }, true, { kind: "stay" }], bad);
+    assert.deepEqual([field.feedback, field.disabled, field.save()], [{ kind: "problem", message: "Enter a time like 5, 520 or 17:30." }, true, { kind: "stay" }], bad);
     assert.equal(editor.entry().text, bad, "what was typed stays");
   }
 });
@@ -257,4 +257,25 @@ test("a locked time editor saves nothing and keeps showing the time typed", (t) 
   editor.type("19:30", 0);
   const field = editor.read(true);
   assert.deepEqual([field.feedback, field.disabled, field.save()], [time(on(6, 19, 30)), true, { kind: "stay" }]);
+});
+
+test("a new time lands on the first day it is allowed, unless the user chose the day", () => {
+  const late = new Date(2026, 9, 6, 23, 0).getTime();
+  const row = { dueAt: on(7, 1, 12).toISOString(), resetAt: null };
+  const draft = timeDraft(row, late);
+  assert.deepEqual(entryAt(draft, row, "520"), { text: "520", day: 1 });
+  assert.deepEqual(entryAt(draft, row, "23:30"), { text: "23:30", day: 0 });
+  assert.deepEqual(entryAt(draft, row, "01:12"), { text: "01:12", day: 1 }, "the opening time keeps its day");
+  assert.deepEqual(entryAt({ ...draft, entry: { ...draft.entry, day: 0, dayChosen: true } }, row, "520"), { text: "520", day: 0, dayChosen: true });
+  assert.equal(entryAt(draft, { ...row, resetAt: on(9, 4, 0).toISOString() }, "520").day, 3, "a weekly reset moves it further");
+});
+
+test("two taps set a time: an hour starts at :00 and keeps minutes that were set", () => {
+  const row = { dueAt: on(6, 21, 47).toISOString(), resetAt: null };
+  const draft = timeDraft(row, NOW);
+  const hour = { ...draft, entry: withHour(draft, row, 5) };
+  assert.deepEqual(hour.entry, { text: "05:00", day: 1 });
+  const both = { ...hour, entry: withMinute(hour, row, 20) };
+  assert.deepEqual(both.entry, { text: "05:20", day: 1 });
+  assert.deepEqual(withHour(both, row, 18), { text: "18:20", day: 0 });
 });

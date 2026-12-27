@@ -1,8 +1,7 @@
 import { useRpc, type PluginButtonContentProps } from "@getpaseo/plugin/client";
-import { Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
-import * as sdkUi from "@getpaseo/plugin/client/ui";
+import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { listScheduledRpc, rescheduleRpc, resumeNowRpc, setEnabledRpc } from "../../shared/rpc";
 import { clockLabel, dayLabel, relativeLabel, relativeSpoken } from "./local-time";
@@ -19,6 +18,8 @@ import { filled, outlined, pressFeedback } from "../common/button-styles";
 import { TimeEditor } from "./time-editor";
 import { useEditSession } from "./use-edit-session";
 import { Toggle } from "../common/toggle";
+import { ModelSwitchSection } from "./model-switch";
+import { PopoverBody } from "./popover-body";
 
 export function ConversationControls(props: PluginButtonContentProps) {
   // Paseo opens a composer pill's popover only for an agent; the check is there because the SDK type also allows a
@@ -169,22 +170,11 @@ function AgentControls({ agentId, theme, host, layout, close }: PluginButtonCont
             onSend={() => resume.mutate(job)} />
           {action.isPending ? <ActivityIndicator size="small" color={colors.foregroundMuted} /> : null}
         </>}
+        <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 16 }}>
+          <ModelSwitchSection agentId={agentId} hostId={host.id} theme={theme} />
+        </View>
       </View>
     </PopoverBody>
-  );
-}
-
-// Paseo 0.20 apps leave the popover's scrolling to the plugin. Older apps scroll the popover themselves, and a second
-// scroller in their phone sheet would also set the sheet's height. The SDK gives no app version, but `sdkUi`, which the
-// app supplies, has `ComposerPill` only from 0.20 on.
-const appScrollsPopover = !("ComposerPill" in sdkUi);
-
-function PopoverBody({ children }: { children: ReactNode }) {
-  if (appScrollsPopover) return <>{children}</>;
-  return (
-    <View style={{ flex: 1, minHeight: 0 }}>
-      <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
-    </View>
   );
 }
 

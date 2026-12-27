@@ -2,7 +2,8 @@ import type { PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plug
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { AutoResumeScreen } from "./client/reservations/screen";
 import { ProviderSettingsScreen } from "./client/settings/settings";
-import { installConversationControls } from "./client/reservations/conversations";
+import { SwitchControls } from "./client/reservations/model-switch";
+import { installConversationControls, SWITCHES } from "./client/reservations/conversations";
 import { ConversationControls } from "./client/reservations/conversation";
 
 // This ID must not change: it is part of the link `/plugin/usage-auto-resume/scheduled`, which users may have saved.
@@ -20,6 +21,7 @@ function AutoResumeItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
 
 export default function contribute(client: PluginClientContext) {
   const removeConversations = installConversationControls(client, ConversationControls);
+  const removeSwitches = installConversationControls(client, SwitchControls, SWITCHES);
   const removeSettings = client.addSettingsScreen({
     id: "providers",
     title: "Settings",
@@ -30,6 +32,7 @@ export default function contribute(client: PluginClientContext) {
   const removeSidebarItem = client.addSidebarHeaderItem({ id: SCREEN_ID, title: "Auto Resume", Component: AutoResumeItem });
   return async () => {
     removeConversations();
+    removeSwitches();
     await removeSettings();
     await removeSidebarItem();
     await removeScreen();

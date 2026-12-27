@@ -26,6 +26,8 @@ import { historyQueryKey, jobsQueryKey } from "../common/query-keys";
 import { listEdits } from "./reservation-edits";
 import { useScheduleChanges } from "./use-changes";
 import { SpokenText } from "./spoken-text";
+import { SwitchesSection } from "./switches-section";
+import { useSwitches } from "./use-switches";
 
 type Theme = PluginScreenProps["theme"];
 
@@ -452,6 +454,7 @@ export function AutoResumeScreen({ theme, host, layout, navigation }: PluginScre
     queryFn: async () => (await listScheduled({})).jobs,
     refetchInterval: 120_000,
   });
+  const hasSwitches = !!useSwitches(host.id).data?.switches.length;
   const [session, dispatch] = useEditSession(query.data);
   const history = useQuery({
     queryKey: historyKey,
@@ -501,7 +504,7 @@ export function AutoResumeScreen({ theme, host, layout, navigation }: PluginScre
       </View>
     );
   } else if (jobs.length === 0) {
-    content = (
+    content = hasSwitches ? null : (
       <View style={styles.centered}>
         <View style={styles.emptyIcon}>
           <Icon name="AlarmClockCheck" size={24} color={theme.colors.foregroundMuted} />
@@ -598,6 +601,7 @@ export function AutoResumeScreen({ theme, host, layout, navigation }: PluginScre
         </View>
       ) : null}
       {content}
+      {query.isPending ? null : <SwitchesSection hostId={host.id} theme={theme} onOpen={openAgent} />}
       {!query.data ? null : (
         <HistorySection query={history} theme={theme} styles={styles} onOpen={openAgent} />
       )}

@@ -1,13 +1,18 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon, TextInput } from "@getpaseo/plugin/client/ui";
 import { useReducer } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import type { ScheduledJob } from "../../shared/rpc";
-import { readTimeField, type TimeDraft, type TimeEntry } from "./edit-session";
+import { entryAt, parseTime, readTimeField, withHour, withMinute, type TimeDraft, type TimeEntry } from "./edit-session";
+import { quickTimes, type TimedRow } from "./reservation-time";
 import { relativeLabel, relativeSpoken } from "./local-time";
 import { SpokenText } from "./spoken-text";
 
 type Theme = PluginScreenProps["theme"];
+
+const HOUR_ROWS = [0, 8, 16].map((first) => Array.from({ length: 8 }, (_, index) => first + index));
+const MINUTE_ROWS = [0, 30].map((first) => Array.from({ length: 6 }, (_, index) => first + index * 5));
+const two = (value: number) => String(value).padStart(2, "0");
 
 function createTimeEditorStyles(theme: Theme, compact: boolean) {
   const { colors } = theme;
@@ -40,6 +45,18 @@ function createTimeEditorStyles(theme: Theme, compact: boolean) {
     segmentActive: { backgroundColor: colors.surface2 },
     segmentText: { color: colors.foregroundMuted, fontSize: 13, fontWeight: "500" as const },
     segmentTextActive: { color: colors.foreground },
+    grid: { gap: 3, maxWidth: 360 },
+    gridTitle: { color: colors.foregroundMuted, fontSize: 11 },
+    gridRow: { flexDirection: "row" as const, gap: 3 },
+    cell: {
+      flex: 1, height: compact ? 32 : 28, borderRadius: 5, borderWidth: 1, borderColor: colors.border,
+      alignItems: "center" as const, justifyContent: "center" as const,
+    },
+    cellActive: { backgroundColor: colors.accent, borderColor: colors.accent },
+    cellText: { color: colors.foreground, fontSize: 13, fontVariant: ["tabular-nums" as const] },
+    cellTextActive: { color: colors.accentForeground, fontWeight: "600" as const },
+    quick: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 6 },
+    quickChip: { borderWidth: 1, borderColor: colors.border, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
     save: { backgroundColor: colors.accent },
     editHint: { color: colors.foregroundMuted, fontSize: 12 },
     editError: { color: colors.statusDanger, fontSize: 12 },
@@ -47,7 +64,7 @@ function createTimeEditorStyles(theme: Theme, compact: boolean) {
 }
 
 export function TimeEditor(props: {
-  job: ScheduledJob;
+  job: TimedRow & Pick<ScheduledJob, "title" | "waiting">;
   now: number;
   compact: boolean;
   stackDays?: boolean;
@@ -71,6 +88,7 @@ export function TimeEditor(props: {
     else if (result.kind === "move") props.onSave(result.dueAt);
     else if (!blocked) redraw();
   };
+  const typed = parseTime(text);
   const daysBelow = props.stackDays || (props.compact && choices.length > 2);
 
   const days = (
@@ -83,7 +101,7 @@ export function TimeEditor(props: {
             accessibilityRole="radio"
             accessibilityState={{ checked: active }}
             hitSlop={{ top: 6, bottom: 6 }}
-            onPress={() => props.onChange({ ...entry, day: choice.offset })}
+            onPress={() => props.onChange({ ...entry, day: choice.offset, dayChosen: true })}
             style={[styles.segment, active ? styles.segmentActive : null]}
           >
             <Text style={[styles.segmentText, active ? styles.segmentTextActive : null]}>{choice.label}</Text>
@@ -93,18 +111,63 @@ export function TimeEditor(props: {
     </View>
   );
 
+  const grid = (title: string, rows: number[][], chosen: number | undefined, label: (value: number) => string, onPick: (value: number) => TimeEntry) => (
+    <View style={styles.grid}>
+      <Text style={styles.gridTitle}>{title}</Text>
+      {rows.map((row) => (
+        <View key={row[0]} style={styles.gridRow}>
+          {row.map((value) => {
+            const active = value === chosen;
+            return (
+              <Pressable
+                key={value}
+                accessibilityRole="button"
+                accessibilityLabel={`${title} ${value}`}
+                accessibilityState={{ selected: active }}
+                onPress={() => props.onChange(onPick(value))}
+                style={({ pressed }) => [styles.cell, active ? styles.cellActive : null, pressed && !active ? styles.pressed : null]}
+              >
+                <Text style={[styles.cellText, active ? styles.cellTextActive : null]}>{label(value)}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ))}
+    </View>
+  );
+
   return (
     <View style={styles.edit}>
+      <View style={styles.quick}>
+        {quickTimes(job, now).map((choice) => {
+          const unavailable = !!props.locked || !!choice.problem;
+          return (
+            <Pressable
+              key={choice.label}
+              accessibilityRole="button"
+              accessibilityLabel={choice.spoken}
+              accessibilityHint={choice.problem ?? undefined}
+              accessibilityState={{ disabled: unavailable }}
+              disabled={unavailable}
+              onPress={() => props.onSave(choice.dueAt)}
+              style={({ pressed }) => [styles.quickChip, unavailable ? styles.disabled : null, pressed ? styles.pressed : null]}
+            >
+              <Text style={styles.cellText}>{choice.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
       <View style={styles.editLine}>
         <TextInput
           value={text}
-          onChangeText={(value) => props.onChange({ ...entry, text: value })}
-          autoFocus
+          onChangeText={(value) => props.onChange(entryAt(props.time, job, value))}
+          // On a phone the keyboard would cover the grid.
+          autoFocus={Platform.OS === "web"}
           selectTextOnFocus
           maxLength={5}
           placeholder="HH:MM"
           placeholderTextColor={theme.colors.foregroundMuted}
-          keyboardType="numbers-and-punctuation"
+          keyboardType="number-pad"
           returnKeyType="done"
           accessibilityLabel={`New time for ${job.title ?? "Untitled agent"}`}
           onSubmitEditing={save}
@@ -137,6 +200,8 @@ export function TimeEditor(props: {
         </Pressable>
       </View>
       {daysBelow ? days : null}
+      {grid("Hour", HOUR_ROWS, typed?.hours, two, (hour) => withHour(props.time, job, hour))}
+      {grid("Minute", MINUTE_ROWS, typed?.minutes, (minute) => `:${two(minute)}`, (minute) => withMinute(props.time, job, minute))}
       {feedback.kind === "problem" ? (
         <Text style={styles.editError} accessibilityLiveRegion="polite">
           {feedback.message}

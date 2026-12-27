@@ -1,12 +1,15 @@
 import type { ScheduledJob } from "../../shared/rpc";
 import { clockLabel, dayLabel, dayOffset } from "./local-time";
-import { rescheduleProblem } from "./reservation-time";
+import { rescheduleWindow } from "../../shared/schedule";
+import { rescheduleProblem, type TimedRow } from "./reservation-time";
 
 export type EditorKind = "time" | "note";
 
 export interface TimeEntry {
   text: string;
   day: number;
+  /** The user chose this day, so a new time must not move it. */
+  dayChosen?: boolean;
 }
 
 export interface TimeDraft {
@@ -59,8 +62,7 @@ export function editSession(state: EditSession | null, event: EditEvent): EditSe
       const { kind, job, now } = event;
       if (job.sending || (state && (kind === "note" || state.kind === "note"))) return state;
       const note = kind === "note" ? job.note ?? "" : "";
-      const start = timeEditorStart(job, now);
-      const time: TimeDraft | null = kind === "time" ? { start, entry: { text: start.text, day: start.day } } : null;
+      const time = kind === "time" ? timeDraft(job, now) : null;
       return { opened: {}, agentId: job.agentId, reservation: job.id, kind, pin: job.dueAt, draft: note, initial: note, time, saving: false, problem: null };
     }
     case "type":
@@ -100,20 +102,21 @@ export function editorLocks(state: EditSession | null): { time: boolean; note: b
   return { time: state?.kind === "note", note: state !== null };
 }
 
-function dayChoices(dueAt: string, openedAt: number): readonly { offset: number; label: string }[] {
+function dayChoices(dueAt: string, openedAt: number, chosen: number): readonly { offset: number; label: string }[] {
   const choices = [
     { offset: 0, label: "Today" },
     { offset: 1, label: "Tomorrow" },
   ];
-  const own = dayOffset(dueAt, openedAt);
-  return own > 1 ? [...choices, { offset: own, label: dayLabel(dueAt, openedAt) }] : choices;
+  const later = [...new Set([dayOffset(dueAt, openedAt), chosen])].filter((offset) => offset > 1).sort((left, right) => left - right);
+  return [...choices, ...later.map((offset) => ({ offset, label: dayLabel(timeOnDay(12, 0, offset, openedAt), openedAt) }))];
 }
 
-function parseTime(text: string): { hours: number; minutes: number } | null {
-  const match = /^\s*(\d{1,2}):?(\d{2})\s*$/.exec(text);
+/** Reads "5", "17", "520", "0520", "5:20", "5.20" and "5 20", so that a time can be typed on a number pad. */
+export function parseTime(text: string): { hours: number; minutes: number } | null {
+  const match = /^\s*(\d{1,2})(?:[\s:.,-]*(\d{2}))?\s*$/.exec(text);
   if (!match) return null;
   const hours = Number(match[1]);
-  const minutes = Number(match[2]);
+  const minutes = Number(match[2] ?? 0);
   if (hours > 23 || minutes > 59) return null;
   return { hours, minutes };
 }
@@ -125,7 +128,40 @@ function timeOnDay(hours: number, minutes: number, offset: number, openedAt: num
   return date.toISOString();
 }
 
-function timeEditorStart(job: ScheduledJob, now: number): TimeEntry & { openedAt: number } {
+export function timeDraft(job: TimedRow, now: number): TimeDraft {
+  const start = timeEditorStart(job, now);
+  return { start, entry: { text: start.text, day: start.day } };
+}
+
+const LAST_DAY = 7;
+
+/** The entry for a new time. Unless the user chose a day, it is the first day on which that time is allowed. */
+export function entryAt(time: TimeDraft, job: TimedRow, text: string): TimeEntry {
+  const entry = { ...time.entry, text };
+  const typed = parseTime(text);
+  if (entry.dayChosen || !typed) return entry;
+  if (text === time.start.text) return { ...entry, day: time.start.day };
+  const { openedAt } = time.start;
+  const { earliest } = rescheduleWindow(job.resetAt, openedAt);
+  for (let day = 0; day <= LAST_DAY; day += 1) {
+    if (Date.parse(timeOnDay(typed.hours, typed.minutes, day, openedAt)) >= earliest) return { ...entry, day };
+  }
+  return entry;
+}
+
+/** A tapped hour starts at :00, but keeps minutes the user already set. */
+export function withHour(time: TimeDraft, job: TimedRow, hour: number): TimeEntry {
+  const minutes = time.entry.text === time.start.text ? 0 : parseTime(time.entry.text)?.minutes ?? 0;
+  return entryAt(time, job, timeText(hour, minutes));
+}
+
+export function withMinute(time: TimeDraft, job: TimedRow, minute: number): TimeEntry {
+  return entryAt(time, job, timeText((parseTime(time.entry.text) ?? parseTime(time.start.text))!.hours, minute));
+}
+
+const timeText = (hours: number, minutes: number) => `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+
+function timeEditorStart(job: TimedRow, now: number): TimeEntry & { openedAt: number } {
   return { text: clockLabel(job.dueAt), day: Math.max(0, dayOffset(job.dueAt, now)), openedAt: now };
 }
 
@@ -138,9 +174,9 @@ type EntryCheck =
  * An entry the user did not change must return `job.dueAt`: the field has no seconds, so a time computed from the entry
  * could differ from it and move the reservation.
  */
-function checkTime(time: TimeDraft, job: ScheduledJob, now: number): EntryCheck {
+function checkTime(time: TimeDraft, job: TimedRow, now: number): EntryCheck {
   const typed = parseTime(time.entry.text);
-  if (!typed) return { kind: "problem", message: "Enter a time like 07:30." };
+  if (!typed) return { kind: "problem", message: "Enter a time like 5, 520 or 17:30." };
   const opened = parseTime(time.start.text);
   if (opened && time.entry.day === time.start.day && typed.hours === opened.hours && typed.minutes === opened.minutes) {
     return { kind: "unchanged", dueAt: job.dueAt };
@@ -150,14 +186,14 @@ function checkTime(time: TimeDraft, job: ScheduledJob, now: number): EntryCheck 
   return problem ? { kind: "problem", message: problem } : { kind: "move", dueAt };
 }
 
-export function readTimeField(time: TimeDraft, job: ScheduledJob, locked: boolean): TimeField {
+export function readTimeField(time: TimeDraft, job: TimedRow, locked: boolean): TimeField {
   const check = checkTime(time, job, Date.now());
   const feedback: TimeField["feedback"] = check.kind === "problem"
     ? { kind: "problem", message: check.message }
     : { kind: "time", dueAt: check.dueAt };
   const disabled = locked || check.kind === "problem";
   return {
-    choices: dayChoices(job.dueAt, time.start.openedAt),
+    choices: dayChoices(job.dueAt, time.start.openedAt, time.entry.day),
     feedback,
     disabled,
     save() {
