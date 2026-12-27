@@ -3,6 +3,7 @@ import { setImmediate } from "node:timers/promises";
 import { test } from "node:test";
 import type { PluginButton, PluginClientContext, PluginComposerPillContribution } from "@getpaseo/plugin/client";
 import type { ScheduledJob } from "../../shared/rpc";
+import { listSwitchesRpc } from "../../shared/model-switch";
 import { installConversationControls } from "./conversations";
 import { notifyScheduleChanged } from "./schedule-changes";
 
@@ -24,10 +25,15 @@ function fixture() {
   let jobs = [job("a"), job("b"), job("unplaced", null)];
   let read: () => Promise<{ jobs: ScheduledJob[] }> = async () => ({ jobs });
   let reads = 0;
+  let switching = { switches: [] as unknown[], limited: [] as unknown[], chats: [] as { agentId: string; workspaceId: string }[] };
   const subscriptions: FakeSubscription[] = [];
   const added: Array<PluginComposerPillContribution & { removed: boolean; updates: Partial<PluginButton>[] }> = [];
   const client = {
-    rpc: () => { reads += 1; return read(); },
+    rpc: ({ name }: { name: string }) => {
+      if (name === listSwitchesRpc.name) return Promise.resolve(switching);
+      reads += 1;
+      return read();
+    },
     addComposerPill: (input: PluginComposerPillContribution) => {
       const item = { ...input, button: { ...input.button }, removed: false, updates: [] as Partial<PluginButton>[] };
       added.push(item);
@@ -59,6 +65,7 @@ function fixture() {
   return {
     added, subscriptions, stop, readCount: () => reads,
     setJobs: (next: ScheduledJob[]) => { jobs = next; },
+    setSwitching: (next: Partial<typeof switching>) => { switching = { ...switching, ...next }; },
     setRead: (next: typeof read) => { read = next; },
   };
 }
@@ -329,4 +336,22 @@ test("nothing is read or shown for a subscription that answers after unload", as
   notifyScheduleChanged();
   await setImmediate();
   assert.deepEqual([f.readCount(), f.added.length, f.subscriptions.length], [reads, added, 1]);
+});
+
+test("a chat has one pill: for its switch, else its reservation, else for a model at its limit", async (t) => {
+  t.mock.method(Date, "now", () => new Date(2026, 9, 21, 10).getTime());
+  const f = fixture();
+  try {
+    const dueAt = new Date(2026, 9, 21, 12, 32).toISOString();
+    f.setSwitching({
+      switches: [{ agentId: "a", workspaceId: "workspace", modelLabel: "Opus 5.6", dueAt, sending: false }],
+      chats: ["a", "b", "c"].map((agentId) => ({ agentId, workspaceId: "workspace" })),
+    });
+    notifyScheduleChanged(); await setImmediate(); await setImmediate();
+    const shown = () => f.added.filter((pill) => !pill.removed).map((pill) => `${pill.agentId} ${pill.button.label}`).sort();
+    assert.deepEqual(shown(), ["a Opus 5.6 12:32", "b Resume 11:00", "c Resume"]);
+    f.setSwitching({ switches: [], chats: [] });
+    notifyScheduleChanged(); await setImmediate(); await setImmediate();
+    assert.deepEqual(shown(), ["a Resume 11:00", "b Resume 11:00"]);
+  } finally { f.stop(); }
 });

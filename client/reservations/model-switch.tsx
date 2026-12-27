@@ -1,21 +1,21 @@
-import { useRpc, type PluginButtonContentProps, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { Icon, useToast } from "@getpaseo/plugin/client/ui";
+import { useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
+import { Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import {
-  cancelSwitchRpc, dismissOfferRpc, modelLimitRpc, moveSwitchRpc, scheduleSwitchRpc, switchChoicesRpc,
-  type ModelTarget, type ScheduledSwitch, type SwitchOffer,
+  cancelSwitchRpc, modelLimitRpc, moveSwitchRpc, scheduleSwitchRpc, switchChoicesRpc,
+  type ModelLimit, type ModelTarget, type ScheduledSwitch, type SwitchProvider,
 } from "../../shared/model-switch";
+import type { ScheduledJob } from "../../shared/rpc";
 import { filled, outlined, pressFeedback } from "../common/button-styles";
 import { switchesQueryKey } from "../common/query-keys";
-import { accentText, bodyText, chipText, clockText, dangerText, mutedText, type Colors } from "../common/text-styles";
+import { accentText, bodyText, clockText, dangerText, mutedText, type Colors } from "../common/text-styles";
 import { timeDraft, type TimeDraft } from "./edit-session";
 import { clockLabel, dayLabel } from "./local-time";
-import { PopoverBody } from "./popover-body";
+import { assertSaved, confirmLabel, limitLine, modelGroups, proposedTime, sameModel, suggestedModel, switchStateLine, targetFor, type ModelId, type PickGroup } from "./switch-labels";
 import { notifyScheduleChanged } from "./schedule-changes";
 import { TimeEditor } from "./time-editor";
-import { assertSaved, confirmLabel, limitLine, switchStateLine, targetFor } from "./switch-labels";
 import { useSwitches } from "./use-switches";
 
 type Theme = PluginSurfaceProps["theme"];
@@ -52,135 +52,117 @@ export function useSwitchChoices(hostId: string) {
   });
 }
 
-function Chips(props: {
-  title: string;
-  options: readonly { id: string; label: string }[];
-  value: string | null;
-  colors: Colors;
-  onPick(id: string): void;
-}) {
-  const { colors } = props;
-  if (!props.options.length) return null;
+const keyOf = ({ provider, model }: ModelId) => `${provider}/${model}`;
+
+/** One line with the current choice. Pressing it opens the list. */
+function PickRow<Id>(props: { title: string; value: string; groups: readonly PickGroup<Id>[]; colors: Colors; disabled?: boolean; onPick(id: Id): void }) {
+  const { colors, disabled } = props;
+  const [open, setOpen] = useState(false);
   return (
-    <View style={{ gap: 6 }} accessibilityRole="radiogroup" accessibilityLabel={props.title}>
-      <Text style={mutedText(colors)}>{props.title}</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {props.options.map(({ id, label }) => {
-          const active = id === props.value;
-          return (
-            <Pressable
-              key={id} accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ checked: active }}
-              onPress={() => props.onPick(id)}
-              style={({ pressed }) => ({
-                paddingVertical: 5, paddingHorizontal: 10, borderRadius: 999, borderWidth: 1,
-                borderColor: active ? colors.accent : colors.border, backgroundColor: active ? colors.accent : pressed ? colors.surface2 : "transparent",
-              })}
-            >
-              <Text style={{ ...chipText(colors), ...(active ? { color: colors.accentForeground } : {}) }}>{label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+    <View style={{ gap: 6 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${props.title}: ${props.value}`} accessibilityState={{ expanded: open, disabled: !!disabled }}
+        disabled={disabled} onPress={() => setOpen(!open)} style={({ pressed }) => ({ ...outlined(colors, pressed, disabled), justifyContent: "flex-start" as const })}>
+        <Text style={mutedText(colors)}>{props.title}</Text>
+        <Text style={{ ...bodyText(colors), flex: 1, textAlign: "right", fontWeight: "600" }} numberOfLines={1}>{props.value}</Text>
+        <Icon name={open ? "ChevronUp" : "ChevronDown"} size={16} color={colors.foregroundMuted} />
+      </Pressable>
+      {open ? (
+        <View style={{ maxHeight: 230, borderWidth: 1, borderColor: colors.border, borderRadius: 6, overflow: "hidden" }}>
+          <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled">
+            {props.groups.map((group) => (
+              <View key={group.title} style={{ paddingVertical: 4 }}>
+                <Text style={{ ...mutedText(colors), paddingHorizontal: 10, paddingVertical: 4 }}>{group.title}</Text>
+                {group.options.map((option) => (
+                  <Pressable key={option.key} accessibilityRole="button" accessibilityLabel={[option.label, option.hint].filter(Boolean).join(", ")}
+                    accessibilityState={{ selected: option.active }} onPress={() => { setOpen(false); props.onPick(option.id); }}
+                    style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8, paddingHorizontal: 10, backgroundColor: pressed || option.active ? colors.surface2 : "transparent" })}>
+                    <Text style={{ ...bodyText(colors), flex: 1 }} numberOfLines={1}>{option.label}</Text>
+                    {option.hint ? <Text style={mutedText(colors)}>{option.hint}</Text> : null}
+                  </Pressable>
+                ))}
+              </View>
+            ))}
+          </ScrollView>
+        </View>
+      ) : null}
     </View>
   );
 }
 
-export function ModelPicker(props: {
+/** A model that was picked and has no schedule yet. The time is already filled in; one press confirms it. */
+function NewSwitch(props: {
   agentId: string;
   hostId: string;
   theme: Theme;
-  initial?: ModelTarget;
+  initial: ModelTarget;
+  provider: SwitchProvider;
+  /** The mode was not known from this chat, so the user sees which one it will be. */
+  showMode: boolean;
   onSaved(): void;
 }) {
-  const { agentId, hostId, theme } = props;
+  const { agentId, hostId, theme, provider } = props;
   const { colors } = theme;
   const now = useNow();
-  const query = useSwitchChoices(hostId);
-  const [picked, setPicked] = useState<ModelTarget | null>(props.initial ?? null);
-  const [providerId, setProviderId] = useState<string | null>(props.initial?.provider ?? null);
-  // The way back to a model is ready to confirm, so its options stay folded and the button is in view.
-  const [folded, setFolded] = useState(!!props.initial);
-  const [time, setTime] = useState<TimeDraft | null>(null);
+  const [target, setTarget] = useState(props.initial);
   const readLimit = useRpc(modelLimitRpc);
-  const schedule = useRpc(scheduleSwitchRpc);
-  const { toast, onError, onSettled } = useSettled(hostId);
   const limit = useQuery({
-    queryKey: ["usage-auto-resume", "model-limit", hostId, agentId, picked?.provider, picked?.model],
-    queryFn: () => readLimit({ agentId, provider: picked!.provider, model: picked!.model }),
-    enabled: !!picked,
+    queryKey: ["usage-auto-resume", "model-limit", hostId, agentId, target.provider, target.model],
+    queryFn: () => readLimit({ agentId, provider: target.provider, model: target.model }),
     staleTime: 60_000,
   });
-  const save = useMutation({
-    mutationFn: async ({ target, dueAt }: { target: ModelTarget; dueAt: string | null }) => assertSaved(await schedule({ agentId, target, dueAt })),
-    onSuccess: () => {
-      toast.show("Model switch scheduled", { variant: "success" });
-      props.onSaved();
-    },
-    onError, onSettled,
-  });
-
-  if (query.isPending) return <ActivityIndicator color={colors.foregroundMuted} />;
-  if (!query.data) return (
-    <View style={{ gap: 8 }}>
-      <Text accessibilityRole="alert" style={dangerText(colors)}>Couldn’t load the models.</Text>
-      <Pressable accessibilityRole="button" onPress={() => void query.refetch()} style={({ pressed }) => outlined(colors, pressed)}>
-        <Text style={bodyText(colors)}>Try again</Text>
-      </Pressable>
-    </View>
-  );
-  const { providers, chats } = query.data;
-  const chat = chats.find((entry) => entry.agentId === agentId);
-  const provider = providers.find(({ id }) => id === providerId);
-  const models = provider?.models.filter(({ id }) => !(chat?.provider === provider.id && chat.model === id)) ?? [];
-  const model = picked && provider?.id === picked.provider ? provider.models.find(({ id }) => id === picked.model) : undefined;
-  const name = model?.label ?? picked?.model ?? "";
-  const found = limit.isError ? { status: "unknown" as const, resetAt: null } : limit.data;
-  const blocked = save.isPending || found?.status === "api";
-  const row = { title: chat?.title ?? null, dueAt: new Date(now + 3_600_000).toISOString(), resetAt: found?.resetAt ?? null };
-  const compact = folded && !!provider;
+  const found: ModelLimit | undefined = limit.isError ? { status: "unknown", resetAt: null } : limit.data;
   return (
     <View style={{ gap: 12 }}>
-      {compact ? null : <Chips title="Provider" options={providers} value={providerId} colors={colors}
-        onPick={(id) => { setProviderId(id); if (picked?.provider !== id) setPicked(null); setTime(null); }} />}
-      {provider && !compact ? (
-        <Chips title="Model" options={models} value={picked?.model ?? null} colors={colors}
-          onPick={(id) => { setPicked(targetFor(provider, id, picked ?? props.initial ?? null)); setTime(null); }} />
+      {props.showMode && provider.modes.length ? (
+        <PickRow title="Permissions" colors={colors} value={provider.modes.find(({ id }) => id === target.modeId)?.label ?? "Default"}
+          groups={[{ title: provider.label, options: provider.modes.map(({ id, label }) => ({ key: id, id, label, active: id === target.modeId })) }]}
+          onPick={(modeId) => setTarget({ ...target, modeId })} />
       ) : null}
-      {picked && provider ? <>
-        {compact ? <Text style={bodyText(colors)}>
-          {[name, model?.thinking.find(({ id }) => id === picked.thinkingOptionId)?.label, provider.modes.find(({ id }) => id === picked.modeId)?.label].filter(Boolean).join(" · ")}
-        </Text> : null}
-        {model && !compact ? <Chips title="Thinking" options={model.thinking} value={picked.thinkingOptionId} colors={colors}
-          onPick={(thinkingOptionId) => setPicked({ ...picked, thinkingOptionId })} /> : null}
-        {compact ? null : <Chips title="Permission mode" options={provider.modes} value={picked.modeId} colors={colors}
-          onPick={(modeId) => setPicked({ ...picked, modeId })} />}
-        <Text accessibilityLiveRegion="polite" style={found?.status === "api" ? dangerText(colors) : mutedText(colors)}>{limitLine(found, now)}</Text>
-        {time ? (
-          <TimeEditor job={row} now={now} compact stackDays theme={theme} time={time} locked={blocked}
-            onChange={(entry) => setTime({ ...time, entry })}
-            onSave={(dueAt) => save.mutate({ target: picked, dueAt })} onCancel={() => setTime(null)} />
-        ) : <>
-          <Pressable accessibilityRole="button" accessibilityState={{ disabled: blocked }} disabled={blocked}
-            onPress={() => save.mutate({ target: picked, dueAt: null })} style={({ pressed }) => filled(colors, pressed, blocked)}>
-            {save.isPending ? <ActivityIndicator size="small" color={colors.accentForeground} /> : <Icon name="AlarmClock" size={16} color={colors.accentForeground} />}
-            <Text style={{ ...accentText(colors), flexShrink: 1 }}>{confirmLabel(name, found, now)}</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityState={{ disabled: blocked }} disabled={blocked}
-            onPress={() => setTime(timeDraft({ ...row, dueAt: row.resetAt ?? row.dueAt }, Date.now()))} style={({ pressed }) => outlined(colors, pressed, blocked)}>
-            <Text style={bodyText(colors)}>Choose a time</Text>
-          </Pressable>
-          {compact ? (
-            <Pressable accessibilityRole="button" onPress={() => setFolded(false)} style={({ pressed }) => outlined(colors, pressed)}>
-              <Text style={bodyText(colors)}>Other model or options</Text>
-            </Pressable>
-          ) : null}
-        </>}
-      </> : null}
+      <Text accessibilityLiveRegion="polite" style={found?.status === "api" ? dangerText(colors) : mutedText(colors)}>{limitLine(found, now)}</Text>
+      {!found ? <ActivityIndicator color={colors.foregroundMuted} /> : found.status === "api" ? null : (
+        <SwitchTime key={found.resetAt ?? found.status} limit={found} target={target} agentId={agentId} hostId={hostId} theme={theme} now={now}
+          name={provider.models.find(({ id }) => id === target.model)?.label ?? target.model} onSaved={props.onSaved} />
+      )}
     </View>
   );
 }
 
-export function ScheduledSwitchCard({ entry, hostId, theme }: { entry: ScheduledSwitch; hostId: string; theme: Theme }) {
+function SwitchTime(props: {
+  limit: ModelLimit; target: ModelTarget; name: string; agentId: string; hostId: string; theme: Theme; now: number; onSaved(): void;
+}) {
+  const { limit, target, agentId, theme, now } = props;
+  const { colors } = theme;
+  const [proposed] = useState(() => proposedTime(limit, Date.now()));
+  const row = { title: null, dueAt: proposed, resetAt: limit.resetAt };
+  const [time, setTime] = useState<TimeDraft>(() => timeDraft(row, Date.now()));
+  const schedule = useRpc(scheduleSwitchRpc);
+  const { toast, onError, onSettled } = useSettled(props.hostId);
+  const untouched = time.entry.text === time.start.text && time.entry.day === time.start.day;
+  const save = useMutation({
+    mutationFn: async (dueAt: string | null) => assertSaved(await schedule({ agentId, target, dueAt })),
+    onSuccess: async () => {
+      await onSettled();
+      toast.show(`${props.name} will continue this chat`, { variant: "success" });
+      props.onSaved();
+    },
+    onError,
+  });
+  return (
+    <TimeEditor job={row} now={now} compact stackDays theme={theme} time={time} locked={save.isPending}
+      onChange={(entry) => setTime({ ...time, entry })} onCancel={() => undefined}
+      // With the proposed time unchanged, the plugin follows the limit of the model.
+      onSave={(dueAt) => save.mutate(dueAt === proposed ? null : dueAt)}
+      confirm={({ blocked, save: submit }) => (
+        <Pressable accessibilityRole="button" accessibilityState={{ disabled: blocked }} disabled={blocked} onPress={submit}
+          style={({ pressed }) => filled(colors, pressed, blocked)}>
+          {save.isPending ? <ActivityIndicator size="small" color={colors.accentForeground} /> : <Icon name="AlarmClock" size={16} color={colors.accentForeground} />}
+          <Text style={{ ...accentText(colors), flexShrink: 1 }}>{confirmLabel(props.name, untouched ? limit : null, now)}</Text>
+        </Pressable>
+      )} />
+  );
+}
+
+function ScheduledSwitchCard({ entry, hostId, theme }: { entry: ScheduledSwitch; hostId: string; theme: Theme }) {
   const { colors } = theme;
   const now = useNow();
   const [time, setTime] = useState<TimeDraft | null>(null);
@@ -207,7 +189,6 @@ export function ScheduledSwitchCard({ entry, hostId, theme }: { entry: Scheduled
   );
   return (
     <View style={{ gap: 4 }}>
-      <Text style={bodyText(colors)}>{entry.modelLabel} · {entry.providerLabel}</Text>
       {time ? (
         <TimeEditor job={{ title: entry.title, dueAt: entry.dueAt, resetAt: entry.resetAt }} now={now} compact stackDays theme={theme} time={time} locked={busy}
           onChange={(next) => setTime({ ...time, entry: next })} onSave={(dueAt) => reschedule.mutate(dueAt)} onCancel={() => setTime(null)} />
@@ -224,47 +205,58 @@ export function ScheduledSwitchCard({ entry, hostId, theme }: { entry: Scheduled
   );
 }
 
-/** The model switch of one chat: the scheduled one, the way back to a model that hit its limit, or a picker. */
-export function ModelSwitchSection({ agentId, hostId, theme, startOpen }: { agentId: string; hostId: string; theme: Theme; startOpen?: boolean }) {
+/**
+ * Which model continues the chat, and when. `children` are the controls of the chat's reservation, which is for the
+ * model it is on now.
+ */
+export function ModelControls({ agentId, hostId, theme, job, children }: {
+  agentId: string; hostId: string; theme: Theme; job?: ScheduledJob; children?: ReactNode;
+}) {
   const { colors } = theme;
-  const query = useSwitches(hostId);
-  const [open, setOpen] = useState(!!startOpen);
-  const dismiss = useRpc(dismissOfferRpc);
+  const switches = useSwitches(hostId);
+  const choices = useSwitchChoices(hostId);
+  const [draft, setDraft] = useState<ModelId | null>(null);
+  const cancel = useRpc(cancelSwitchRpc);
   const { onError, onSettled } = useSettled(hostId);
-  const forget = useMutation({ mutationFn: () => dismiss({ agentId }), onError, onSettled });
-  if (query.isPending) return <ActivityIndicator color={colors.foregroundMuted} />;
-  if (!query.data) return <Text accessibilityRole="alert" style={dangerText(colors)}>Couldn’t load the model switches.</Text>;
-  const scheduled = query.data.switches.find((entry) => entry.agentId === agentId);
-  if (scheduled) return <ScheduledSwitchCard entry={scheduled} hostId={hostId} theme={theme} />;
-  const offer: SwitchOffer | undefined = query.data.offers.find((entry) => entry.agentId === agentId);
-  if (!offer && !open) return (
-    <Pressable accessibilityRole="button" onPress={() => setOpen(true)} style={({ pressed }) => outlined(colors, pressed)}>
-      <Icon name="ArrowLeftRight" size={16} color={colors.foreground} />
-      <Text style={bodyText(colors)}>Continue on another model</Text>
-    </Pressable>
-  );
-  return (
+  const back = useMutation({
+    mutationFn: async (entry: ScheduledSwitch) => { if (!(await cancel({ agentId, id: entry.id })).canceled) throw new Error("This switch already ran or changed."); },
+    onSuccess: () => setDraft(null),
+    onError, onSettled,
+  });
+  if (switches.isPending || choices.isPending) return children ?? <ActivityIndicator color={colors.foregroundMuted} />;
+  if (!switches.data || !choices.data) return (
     <View style={{ gap: 12 }}>
-      {offer ? <Text style={mutedText(colors)}>{offer.modelLabel} hit its limit in this chat. Bring the chat back to it when the limit resets.</Text> : null}
-      <ModelPicker key={offer ? `${offer.target.provider}/${offer.target.model}` : "new"} agentId={agentId} hostId={hostId} theme={theme}
-        initial={offer?.target} onSaved={() => setOpen(false)} />
-      {offer ? (
-        <Pressable accessibilityRole="button" disabled={forget.isPending} onPress={() => forget.mutate()} style={({ pressed }) => outlined(colors, pressed, forget.isPending)}>
-          <Text style={bodyText(colors)}>Stay on the current model</Text>
-        </Pressable>
-      ) : null}
+      {children}
+      <Text accessibilityRole="alert" style={dangerText(colors)}>Couldn’t load the models.</Text>
+      <Pressable accessibilityRole="button" onPress={() => { void switches.refetch(); void choices.refetch(); }} style={({ pressed }) => outlined(colors, pressed)}>
+        <Text style={bodyText(colors)}>Try again</Text>
+      </Pressable>
     </View>
   );
-}
-
-export function SwitchControls(props: PluginButtonContentProps) {
-  if (props.context !== "agent") return null;
+  const { limited } = switches.data;
+  const { providers, chats } = choices.data;
+  const chat = chats.find((entry) => entry.agentId === agentId);
+  const current = chat?.model ? { provider: chat.provider, model: chat.model } : null;
+  const scheduled = switches.data.switches.find((entry) => entry.agentId === agentId);
+  const picked = draft ?? (scheduled || job ? null : suggestedModel(limited, chat));
+  const provider = picked && providers.find(({ id }) => id === picked.provider);
+  const labelOf = (id: ModelId | null) => id && (providers.find((entry) => entry.id === id.provider)?.models.find((model) => model.id === id.model)?.label ?? id.model);
+  const chosen = picked ?? scheduled?.target ?? (job ? current : null);
+  // Without a reservation there is nothing to go back to on the model the chat is on.
+  const hidden = job || scheduled ? null : current;
+  const pick = (id: ModelId) => {
+    if (scheduled && sameModel(id, current)) back.mutate(scheduled);
+    else setDraft(sameModel(id, scheduled?.target ?? current) ? null : id);
+  };
+  const left = picked && chat?.left.find((target) => target.provider === picked.provider);
   return (
-    <PopoverBody>
-      <View style={{ padding: 16, gap: 12, width: "100%", maxWidth: 380 }}>
-        <Text accessibilityRole="header" style={{ ...bodyText(props.theme.colors), fontSize: 16, fontWeight: "600" }}>Continue on another model</Text>
-        <ModelSwitchSection agentId={props.agentId} hostId={props.host.id} theme={props.theme} startOpen />
-      </View>
-    </PopoverBody>
+    <View style={{ gap: 16 }}>
+      <PickRow title="Continue on" value={labelOf(chosen) ?? "Choose a model"} colors={colors} disabled={back.isPending || !!scheduled?.sending || !!job?.sending}
+        groups={modelGroups(providers, limited, chosen, hidden, Date.now())} onPick={pick} />
+      {picked && provider ? (
+        <NewSwitch key={keyOf(picked)} agentId={agentId} hostId={hostId} theme={theme} provider={provider}
+          initial={targetFor(provider, picked.model, chat ?? null)} showMode={!left && chat?.provider !== picked.provider} onSaved={() => setDraft(null)} />
+      ) : scheduled ? <ScheduledSwitchCard entry={scheduled} hostId={hostId} theme={theme} /> : children}
+    </View>
   );
 }

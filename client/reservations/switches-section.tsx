@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { outlined } from "../common/button-styles";
 import { bodyText, dangerText, mutedText } from "../common/text-styles";
-import { ModelSwitchSection, ScheduledSwitchCard, useSwitchChoices } from "./model-switch";
+import { ModelControls, useSwitchChoices } from "./model-switch";
 import { useSwitches } from "./use-switches";
 
 type Theme = PluginSurfaceProps["theme"];
@@ -61,7 +61,7 @@ export function SwitchesSection({ hostId, theme, onOpen }: { hostId: string; the
               </Pressable>
             ) : null}
           </View>
-          <ScheduledSwitchCard entry={entry} hostId={hostId} theme={theme} />
+          <ModelControls agentId={entry.agentId} hostId={hostId} theme={theme} />
         </View>
       ))}
       {showForm ? (
@@ -74,7 +74,7 @@ export function SwitchesSection({ hostId, theme, onOpen }: { hostId: string; the
               <Icon name="X" size={18} color={colors.foregroundMuted} />
             </Pressable>
           </View>
-          {chosen ? <ModelSwitchSection key={chosen} agentId={chosen} hostId={hostId} theme={theme} startOpen />
+          {chosen ? <ModelControls key={chosen} agentId={chosen} hostId={hostId} theme={theme} />
             : <ChatPicker hostId={hostId} theme={theme} taken={taken} onPick={setChosen} />}
         </View>
       ) : (

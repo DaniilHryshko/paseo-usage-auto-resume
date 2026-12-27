@@ -1,5 +1,5 @@
-import type { ModelLimit, ModelTarget, ScheduledSwitch, SwitchOffer, SwitchProvider, SwitchRefusal, SwitchSaved } from "../../shared/model-switch";
-import { GRACE_MS } from "../../shared/schedule";
+import type { LimitedModel, ModelLimit, ModelTarget, ScheduledSwitch, SwitchChat, SwitchProvider, SwitchRefusal, SwitchSaved } from "../../shared/model-switch";
+import { GRACE_MS, wholeMinuteAtOrAfter } from "../../shared/schedule";
 import { clockLabel, relativeLabel, shortDay } from "./local-time";
 
 const dayAndTime = (iso: string, now: number) => [shortDay(iso, now), clockLabel(iso)].filter(Boolean).join(" ");
@@ -11,8 +11,47 @@ export function switchPillLabel(entry: ScheduledSwitch, now: number): string {
   return entry.waiting === "turn" ? `${entry.modelLabel} next` : `${entry.modelLabel} ${dayAndTime(entry.dueAt, now)}`;
 }
 
-export function offerPillLabel(offer: SwitchOffer): string {
-  return `Back to ${offer.modelLabel}?`;
+export type ModelId = Pick<ModelTarget, "provider" | "model">;
+
+export const sameModel = (left: ModelId | null | undefined, right: ModelId | null | undefined): boolean =>
+  !!left && !!right && left.provider === right.provider && left.model === right.model;
+
+export interface PickGroup<Id> {
+  title: string;
+  options: { key: string; id: Id; label: string; hint?: string; active: boolean }[];
+}
+
+/** The list of models. Those at their limit come first, because the user waits for one of them. */
+export function modelGroups(
+  providers: readonly SwitchProvider[], limited: readonly LimitedModel[], chosen: ModelId | null, hidden: ModelId | null, now: number,
+): PickGroup<ModelId>[] {
+  const option = (id: ModelId, label: string, hint?: string) => ({ key: `${id.provider}/${id.model}`, id, label, hint, active: sameModel(id, chosen) });
+  const offered = limited.filter((entry) => !sameModel(entry, hidden) && providers.some(({ id, models }) => id === entry.provider && models.some((model) => model.id === entry.model)));
+  const groups = [
+    { title: "At the limit now", options: offered.map(({ provider, model, modelLabel, resetAt }) => option({ provider, model }, modelLabel, `resets ${dayAndTime(resetAt, now)}`)) },
+    ...providers.map((provider) => ({
+      title: provider.label,
+      options: provider.models.map((model) => option({ provider: provider.id, model: model.id }, model.label))
+        .filter(({ id }) => !sameModel(id, hidden) && !offered.some((entry) => sameModel(entry, id))),
+    })),
+  ];
+  return groups.filter((group) => group.options.length > 0);
+}
+
+/** The model a chat most likely waits for: one it was on itself, otherwise the one that resets first. */
+export function suggestedModel(limited: readonly LimitedModel[], chat: SwitchChat | undefined): ModelId | null {
+  const others = limited.filter((entry) => !sameModel(entry, chat && { provider: chat.provider, model: chat.model ?? "" }));
+  const own = chat?.left.find((target) => others.some((entry) => sameModel(entry, target)));
+  const found = own ?? others[0];
+  return found ? { provider: found.provider, model: found.model } : null;
+}
+
+const UNKNOWN_RECHECK_MS = 15 * 60_000;
+
+/** Two minutes after the reset, or now when the model is available. */
+export function proposedTime(limit: ModelLimit, now: number): string {
+  if (limit.resetAt) return afterReset(limit.resetAt);
+  return new Date(wholeMinuteAtOrAfter(limit.status === "ready" ? now : now + UNKNOWN_RECHECK_MS)).toISOString();
 }
 
 export function switchStateLine(entry: ScheduledSwitch, now: number): string {
@@ -36,9 +75,11 @@ export function limitLine(limit: ModelLimit | undefined, now: number): string {
   }
 }
 
-export function confirmLabel(modelLabel: string, limit: ModelLimit | undefined, now: number): string {
-  if (limit?.status === "ready") return `Continue on ${modelLabel} now`;
-  if (limit?.resetAt) return `Continue on ${modelLabel} at ${dayAndTime(afterReset(limit.resetAt), now)}`;
+/** `limit` is null when the user set the time, which is then in the field above the button. */
+export function confirmLabel(modelLabel: string, limit: ModelLimit | null, now: number): string {
+  if (!limit) return `Continue on ${modelLabel}`;
+  if (limit.status === "ready") return `Continue on ${modelLabel} now`;
+  if (limit.resetAt) return `Continue on ${modelLabel} at ${dayAndTime(afterReset(limit.resetAt), now)}`;
   return `Continue on ${modelLabel} when it’s available`;
 }
 
@@ -58,12 +99,15 @@ export function assertSaved(result: SwitchSaved): void {
 }
 
 /**
- * The settings for a newly picked model. The mode the chat had on this provider is kept; another provider starts in its
- * own default mode, because modes grant different permissions and must not be carried over silently.
+ * The settings for a newly picked model. The chat gets back the mode it had on this provider, and keeps its mode within
+ * the provider it is on. Another provider starts in its own default mode, because modes grant different permissions and
+ * must not be carried over silently.
  */
-export function targetFor(provider: SwitchProvider, modelId: string, previous: ModelTarget | null): ModelTarget {
+export function targetFor(provider: SwitchProvider, modelId: string, chat: Pick<SwitchChat, "provider" | "left"> | null): ModelTarget {
   const model = provider.models.find(({ id }) => id === modelId);
-  const same = previous?.provider === provider.id ? previous : null;
-  const thinking = same?.thinkingOptionId && model?.thinking.some(({ id }) => id === same.thinkingOptionId) ? same.thinkingOptionId : model?.defaultThinking ?? null;
-  return { provider: provider.id, model: modelId, modeId: same?.modeId ?? provider.defaultMode, thinkingOptionId: thinking };
+  const left = chat?.left.filter((target) => target.provider === provider.id) ?? [];
+  const known = left.find((target) => target.model === modelId) ?? left[0];
+  const thinking = model?.thinking.some(({ id }) => id === known?.thinkingOptionId) ? known!.thinkingOptionId : model?.defaultThinking ?? null;
+  const modeId = chat?.provider === provider.id ? null : known?.modeId ?? provider.defaultMode;
+  return { provider: provider.id, model: modelId, modeId, thinkingOptionId: thinking };
 }

@@ -9,7 +9,7 @@ import { createSubscriptionReader } from "./server/accounts/subscription";
 import { createModelMover } from "./server/switches/local-daemon";
 import { createModelSwitcher } from "./server/switches/model-switcher";
 import { createSwitchStore } from "./server/switches/switch-store";
-import { cancelSwitchRpc, dismissOfferRpc, listSwitchesRpc, modelLimitRpc, moveSwitchRpc, scheduleSwitchRpc, switchChoicesRpc } from "./shared/model-switch";
+import { cancelSwitchRpc, listSwitchesRpc, modelLimitRpc, moveSwitchRpc, scheduleSwitchRpc, switchChoicesRpc } from "./shared/model-switch";
 import { changesSubscription, discoverGatewayRpc, listHistoryRpc, listProvidersRpc, listScheduledRpc, rescheduleRpc, resumeNowRpc, setAllEnabledRpc, setEnabledRpc, setNoteRpc } from "./shared/rpc";
 import { providerSettings, resumeSettings } from "./shared/settings";
 
@@ -51,6 +51,8 @@ export default function contribute(server: PluginServerContext) {
     readSettings,
     readResumeSettings,
     readSubscription: createSubscriptionReader(),
+    onChange: notifyChange,
+    onOwned: (agentId, owned) => holdReservation(agentId, !owned),
   });
   const toPaseo = createPaseoBinder();
   const bind = (raw: Parameters<typeof toPaseo>[0]) => {
@@ -63,8 +65,16 @@ export default function contribute(server: PluginServerContext) {
     history,
     readSettings,
     readResumeSettings,
-    onLimit: (agent, resetAt) => void switcher.limitStopped(agent, resetAt).catch(report),
+    onLimit: (agent, resetAt) => void switcher.limitStopped(agent, resetAt)
+      .then(async () => { if (await switcher.has(agent.id)) await holdReservation(agent.id, false); })
+      .catch(report),
   });
+  // A chat continues on one model. While it has a switch, the reservation for its current model is off, and it is on
+  // again when the switch ends without continuing the chat.
+  async function holdReservation(agentId: string, enabled: boolean): Promise<void> {
+    const job = await resumer.reservationOf(agentId);
+    if (job && job.enabled !== enabled) await resumer.setEnabled(agentId, { id: job.id, dueAt: job.dueAt }, enabled);
+  }
   void resumer.recover();
 
   // Turning background resumption on must start a scan: stops of background agents were skipped while it was off, and
@@ -94,6 +104,7 @@ export default function contribute(server: PluginServerContext) {
       const host = bind(paseo);
       void resumer.attach(host);
       void resumer.onTurnEnded(event, host).catch(report);
+      switcher.turnEnded();
       setTimeout(() => void switcher.tick(), AFTER_TURN_MS).unref();
     }),
     server.addHook("agent.archive.after", async (event, { paseo }) => {
@@ -166,10 +177,6 @@ export default function contribute(server: PluginServerContext) {
     return switcher.move(agentId, id, dueAt);
   });
   server.handle(cancelSwitchRpc, async ({ agentId, id }) => ({ canceled: await switcher.cancel(agentId, id) }));
-  server.handle(dismissOfferRpc, async ({ agentId }) => {
-    await switcher.dismissOffer(agentId);
-    return {};
-  });
   // A switch goes first: when the current model and the target are due together, the user asked for the target.
   const timer = setInterval(() => void switcher.tick().then(() => resumer.tick()).catch(report), TICK_MS);
 

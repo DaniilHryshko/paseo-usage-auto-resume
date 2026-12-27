@@ -2,7 +2,7 @@ import type { ComponentType } from "react";
 import type { PluginButtonContentProps, PluginButtonRegistration, PluginClientContext, PluginSubscriptionHandle } from "@getpaseo/plugin/client";
 import { changesSubscription, listScheduledRpc, type ScheduledJob } from "../../shared/rpc";
 import { listSwitchesRpc } from "../../shared/model-switch";
-import { offerPillLabel, switchPillLabel } from "./switch-labels";
+import { switchPillLabel } from "./switch-labels";
 import { clockLabel, shortDay } from "./local-time";
 import { onScheduleChanged } from "./schedule-changes";
 
@@ -16,38 +16,23 @@ function composerLabel(job: ScheduledJob, now: number): string {
   return `${shortDay(job.dueAt, now) ?? "Resume"} ${time}`;
 }
 
-interface Pills {
-  /** Tells the pills of one kind from those of another on the same agent. */
-  prefix: string;
-  title: string;
-  icon: string;
-  load(client: PluginClientContext): Promise<ReadonlyArray<{ agentId: string; workspaceId?: string | null; label: string }>>;
+interface Pill { agentId: string; workspaceId: string | null; label: string }
+
+/**
+ * One pill for a chat. A model switch comes before the reservation, which is off meanwhile. While any model is at its
+ * limit, the other chats have the pill too, so that the model can be scheduled there.
+ */
+async function loadPills(client: PluginClientContext): Promise<Pill[]> {
+  const now = Date.now();
+  const [{ jobs }, { switches, chats }] = await Promise.all([client.rpc(listScheduledRpc, {}), client.rpc(listSwitchesRpc, {})]);
+  const pills = new Map<string, Pill>();
+  for (const { agentId, workspaceId } of chats) pills.set(agentId, { agentId, workspaceId, label: "Resume" });
+  for (const job of jobs) pills.set(job.agentId, { agentId: job.agentId, workspaceId: job.workspaceId ?? null, label: composerLabel(job, now) });
+  for (const entry of switches) pills.set(entry.agentId, { agentId: entry.agentId, workspaceId: entry.workspaceId, label: switchPillLabel(entry, now) });
+  return [...pills.values()];
 }
 
-const RESERVATIONS: Pills = {
-  prefix: "resume",
-  title: "Auto Resume",
-  icon: "AlarmClock",
-  async load(client) {
-    const { jobs } = await client.rpc(listScheduledRpc, {});
-    return jobs.map((job) => ({ agentId: job.agentId, workspaceId: job.workspaceId, label: composerLabel(job, Date.now()) }));
-  },
-};
-
-export const SWITCHES: Pills = {
-  prefix: "switch",
-  title: "Continue on another model",
-  icon: "ArrowLeftRight",
-  async load(client) {
-    const { switches, offers } = await client.rpc(listSwitchesRpc, {});
-    return [
-      ...switches.map((entry) => ({ agentId: entry.agentId, workspaceId: entry.workspaceId, label: switchPillLabel(entry, Date.now()) })),
-      ...offers.map((offer) => ({ agentId: offer.agentId, workspaceId: offer.workspaceId, label: offerPillLabel(offer) })),
-    ];
-  },
-};
-
-export function installConversationControls(client: PluginClientContext, Content: ComponentType<PluginButtonContentProps>, pills: Pills = RESERVATIONS) {
+export function installConversationControls(client: PluginClientContext, Content: ComponentType<PluginButtonContentProps>) {
   type Registration = { workspaceId: string; label: string; button: PluginButtonRegistration };
   const registrations = new Map<string, Registration>();
   let stopped = false;
@@ -65,8 +50,8 @@ export function installConversationControls(client: PluginClientContext, Content
     if (loading) { requested ||= invalidate; return; }
     loading = true;
     try {
-      const rows = await pills.load(client);
-      // `requested` means that another read was asked for while `pills.load` ran, because the reservations may have
+      const rows = await loadPills(client);
+      // `requested` means that another read was asked for while `loadPills` ran, because the reservations may have
       // changed. The answer may be older than that change and must not be shown; unless `stopped`, the list is read
       // again right after.
       if (stopped || requested) return;
@@ -86,10 +71,10 @@ export function installConversationControls(client: PluginClientContext, Content
           workspaceId: job.workspaceId,
           label,
           button: client.addComposerPill({
-            id: `${pills.prefix}-${job.agentId}`,
+            id: `resume-${job.agentId}`,
             agentId: job.agentId,
             workspaceId: job.workspaceId,
-            button: { title: pills.title, label, icon: pills.icon, behavior: { kind: "popover", Content } },
+            button: { title: "Auto Resume", label, icon: "AlarmClock", behavior: { kind: "popover", Content } },
           }),
         });
       }

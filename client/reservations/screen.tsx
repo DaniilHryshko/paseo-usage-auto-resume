@@ -454,7 +454,7 @@ export function AutoResumeScreen({ theme, host, layout, navigation }: PluginScre
     queryFn: async () => (await listScheduled({})).jobs,
     refetchInterval: 120_000,
   });
-  const hasSwitches = !!useSwitches(host.id).data?.switches.length;
+  const switched = new Set(useSwitches(host.id).data?.switches.map(({ agentId }) => agentId));
   const [session, dispatch] = useEditSession(query.data);
   const history = useQuery({
     queryKey: historyKey,
@@ -481,7 +481,8 @@ export function AutoResumeScreen({ theme, host, layout, navigation }: PluginScre
   const toggleAll = useMutation(edits.bulk);
 
   const openAgent = navigation ? (agentId: string) => navigation.openAgent({ agentId }) : undefined;
-  const jobs = query.data ?? [];
+  // A chat with a model switch is in the section below, so its reservation, which is off meanwhile, is not repeated.
+  const jobs = (query.data ?? []).filter(({ agentId }) => !switched.has(agentId));
   const summary = summaryLabels(jobs);
   const bulk = bulkAction(jobs);
 
@@ -504,7 +505,7 @@ export function AutoResumeScreen({ theme, host, layout, navigation }: PluginScre
       </View>
     );
   } else if (jobs.length === 0) {
-    content = hasSwitches ? null : (
+    content = switched.size ? null : (
       <View style={styles.centered}>
         <View style={styles.emptyIcon}>
           <Icon name="AlarmClockCheck" size={24} color={theme.colors.foregroundMuted} />

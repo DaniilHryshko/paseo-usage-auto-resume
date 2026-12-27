@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { ModelTargetSchema, SwitchWaitingSchema } from "../../shared/model-switch";
+import { ModelTargetSchema, SwitchWaitingSchema, type ModelTarget } from "../../shared/model-switch";
 import { createRowFile } from "../reservations/row-file";
 
 const SwitchRowSchema = z.object({
@@ -60,10 +60,12 @@ export function createSwitchStore(directory = defaultDirectory(), onChange?: () 
         rows: [...rows.filter((old) => keep(old) && !(old.agentId === row.agentId && old.target.provider === row.target.provider && old.target.model === row.target.model)), row],
         result: undefined,
       })),
-    forget: (agentId: string) =>
-      limited.edit((rows) => rows.some((row) => row.agentId === agentId)
-        ? { rows: rows.filter((row) => row.agentId !== agentId), result: undefined }
-        : { result: undefined }),
+    /** Without `target` everything about the conversation is forgotten. */
+    forget: (agentId: string, target?: ModelTarget) => {
+      const gone = (row: LimitedRow) => row.agentId === agentId
+        && (!target || (row.target.provider === target.provider && row.target.model === target.model));
+      return limited.edit((rows) => rows.some(gone) ? { rows: rows.filter((row) => !gone(row)), result: undefined } : { result: undefined });
+    },
     newId: () => randomUUID(),
   };
 }

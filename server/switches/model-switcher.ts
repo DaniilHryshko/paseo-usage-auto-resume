@@ -1,5 +1,5 @@
 import type { HistoryReason } from "../../shared/rpc";
-import type { ModelLimit, ModelTarget, ScheduledSwitch, SwitchChat, SwitchOffer, SwitchProvider, SwitchRefusal, SwitchSaved } from "../../shared/model-switch";
+import type { LimitedModel, ModelLimit, ModelTarget, ScheduledSwitch, SwitchChat, SwitchProvider, SwitchRefusal, SwitchSaved } from "../../shared/model-switch";
 import { MAX_AHEAD_MS } from "../../shared/schedule";
 import { isProviderOn, type ProviderSettings, type ResumeSettings } from "../../shared/settings";
 import type { SubscriptionReader } from "../accounts/account-request";
@@ -20,8 +20,9 @@ const FAILURE_RETRY_MS = 5 * 60_000;
 const MAX_FAILURES = 3;
 /** Switching ends the background work of the provider that is left, so it is given this long to finish. */
 const BACKGROUND_WORK_WAIT_MS = 30 * 60_000;
-/** An offer stays this long after the limit reset, so that it is still there in the morning. */
-const OFFER_MS = 12 * 3_600_000;
+/** The settings a conversation had on a model are kept this long after its limit reset. */
+const REMEMBER_MS = 12 * 3_600_000;
+const PROBE_MS = 5 * 60_000;
 
 type Checked = { limit: ModelLimit; waiting?: "auth" | "usage" };
 
@@ -43,6 +44,9 @@ export function createModelSwitcher(deps: {
   readSettings: () => Promise<ProviderSettings | null>;
   readResumeSettings: () => Promise<ResumeSettings | null>;
   readSubscription: SubscriptionReader;
+  onChange?: () => void;
+  /** Called when a conversation got a switch, and when a switch ended without continuing it. */
+  onOwned?: (agentId: string, owned: boolean) => Promise<void>;
   now?: () => Date;
 }) {
   const { store, mover, history, readSettings, readSubscription } = deps;
@@ -50,10 +54,17 @@ export function createModelSwitcher(deps: {
   const log = (message: string) => console.log(`[usage-auto-resume] ${message}`);
   let attached: Paseo | null = null;
   let running: Promise<void> | null = null;
+  const probed = new Map<string, { model: string; at: string; resetAt: string | null }>();
+  let probing: Promise<void> | null = null;
+  let probedAt = 0;
+  let active = true;
+  const owned = async (agentId: string, value: boolean) => {
+    try { await deps.onOwned?.(agentId, value); } catch (error) { console.error("[usage-auto-resume] could not update the reservation of a switched chat", String(error)); }
+  };
 
   const catalog = async (paseo: Paseo) => new Map((await paseo.providers()).entries.map((entry) => [entry.provider, entry]));
 
-  const labelsOf = (entries: ReadonlyMap<string, ProviderEntry>, { provider, model }: ModelTarget) => {
+  const labelsOf = (entries: ReadonlyMap<string, ProviderEntry>, { provider, model }: Pick<ModelTarget, "provider" | "model">) => {
     const entry = entries.get(provider);
     return {
       providerLabel: entry?.label?.trim() || provider,
@@ -119,6 +130,7 @@ export function createModelSwitcher(deps: {
         });
     if (saved.saved) {
       log(`scheduled ${agentId} to continue on ${target.provider}/${target.model} at ${planned}`);
+      await owned(agentId, true);
       void tick();
     }
     return saved;
@@ -133,12 +145,16 @@ export function createModelSwitcher(deps: {
     });
   }
 
-  const cancel = (agentId: string, id: string): Promise<boolean> => store.update(agentId, (row) =>
-    row?.id === id && row.state === "pending" ? { next: null, result: true } : { next: undefined, result: false });
+  async function cancel(agentId: string, id: string): Promise<boolean> {
+    const canceled = await store.update(agentId, (row) =>
+      row?.id === id && row.state === "pending" ? { next: null, result: true } : { next: undefined, result: false });
+    if (canceled) await owned(agentId, false);
+    return canceled;
+  }
 
-  const unexpired = (row: LimitedRow) => Date.parse(row.resetAt ?? row.at) + OFFER_MS > now().getTime();
+  const unexpired = (row: LimitedRow) => Date.parse(row.resetAt ?? row.at) + REMEMBER_MS > now().getTime();
 
-  /** Remembers a limit stop, so that the conversation can be brought back after it was moved to another model. */
+  /** Remembers the settings of a conversation at a limit stop, so that it gets them back when it returns to the model. */
   async function limitStopped(agent: PaseoAgent, resetAt: string | null): Promise<void> {
     const model = modelOf(agent);
     if (!model || isSubagent(agent)) return;
@@ -149,22 +165,60 @@ export function createModelSwitcher(deps: {
   }
 
   /**
-   * Only the model that was left first is offered. When Opus gives way to another model that then reaches its own
-   * limit, the way back is to Opus, and a conversation that is back on Opus has nothing to return to.
+   * Reads the limit of each provider with the model used there last. The limit can be used up by a subagent or in
+   * another program, where this plugin sees no limit notice.
    */
-  function firstLeft(rows: readonly LimitedRow[]): LimitedRow[] {
-    const first = new Map<string, LimitedRow>();
-    for (const row of [...rows].filter(unexpired).sort((left, right) => left.at.localeCompare(right.at))) {
-      if (!first.has(row.agentId)) first.set(row.agentId, row);
+  async function probe(paseo: Paseo): Promise<void> {
+    const settings = await readSettings();
+    if (!settings) return;
+    const latest = new Map<string, PaseoAgent>();
+    for (const agent of await paseo.recentChats()) if (modelOf(agent) && !latest.has(agent.provider)) latest.set(agent.provider, agent);
+    let changed = false;
+    for (const [provider, agent] of latest) {
+      if (!isProviderOn(provider, settings)) { changed = probed.delete(provider) || changed; continue; }
+      const model = modelOf(agent)!;
+      const { limit } = await readLimit(paseo, agent, { provider, model }, settings);
+      // An unreadable limit says nothing, so the last answer stays until its reset.
+      if (limit.status === "unknown") continue;
+      const old = probed.get(provider);
+      changed ||= (old?.resetAt ?? null) !== limit.resetAt || (!!limit.resetAt && old?.model !== model);
+      probed.set(provider, { model, at: now().toISOString(), resetAt: limit.resetAt });
     }
-    return [...first.values()];
+    if (changed) deps.onChange?.();
   }
 
-  async function list(paseo: Paseo): Promise<{ switches: ScheduledSwitch[]; offers: SwitchOffer[] }> {
-    const [rows, limited] = await Promise.all([store.list(), store.limited()]);
-    const scheduled = new Set(rows.map((row) => row.agentId));
-    const left = firstLeft(limited).filter((row) => !scheduled.has(row.agentId));
-    if (!rows.length && !left.length) return { switches: [], offers: [] };
+  /** Without a turn since the last probe no limit can have been used up here, so an idle host sends no requests. */
+  function probeWhenDue(paseo: Paseo): void {
+    if (probing || !active || now().getTime() - probedAt < PROBE_MS) return;
+    active = false;
+    probedAt = now().getTime();
+    probing = probe(paseo)
+      .catch((error) => { active = true; if (!isConnectionClosed(error)) console.error("[usage-auto-resume] could not read the limits", String(error)); })
+      .finally(() => { probing = null; });
+  }
+
+  /** The models at their limit now. The first to reset comes first. */
+  async function limitedNow(): Promise<{ provider: string; model: string; resetAt: string }[]> {
+    const found = new Map<string, { provider: string; model: string; resetAt: string }>();
+    const add = (provider: string, model: string, resetAt: string | null) => {
+      if (!resetAt || Date.parse(resetAt) <= now().getTime()) return;
+      const key = `${provider}/${model}`;
+      if ((found.get(key)?.resetAt ?? "") < resetAt) found.set(key, { provider, model, resetAt });
+    };
+    for (const { target, resetAt, at } of await store.limited()) {
+      const later = probed.get(target.provider);
+      // A newer reading of the same model that found it available shows that the limit was lifted early.
+      if (later && !later.resetAt && later.model === target.model && later.at > at) continue;
+      add(target.provider, target.model, resetAt);
+    }
+    for (const [provider, { model, resetAt }] of probed) add(provider, model, resetAt);
+    return [...found.values()].sort((left, right) => left.resetAt.localeCompare(right.resetAt));
+  }
+
+  async function list(paseo: Paseo): Promise<{ switches: ScheduledSwitch[]; limited: LimitedModel[]; chats: { agentId: string; workspaceId: string }[] }> {
+    const [rows, limited, settings] = await Promise.all([store.list(), limitedNow(), readSettings()]);
+    const shown = limited.filter(({ provider }) => settings && isProviderOn(provider, settings));
+    if (!rows.length && !shown.length) return { switches: [], limited: [], chats: [] };
     const entries = await catalog(paseo);
     const switches = await Promise.all(rows.map(async (row): Promise<ScheduledSwitch> => {
       const read = await paseo.agent(row.agentId);
@@ -179,18 +233,20 @@ export function createModelSwitcher(deps: {
         workspaceName: found?.project?.workspaceName ?? null,
       };
     }));
-    const offers = await Promise.all(left.map(async ({ agentId, target, resetAt }): Promise<SwitchOffer[]> => {
-      const { agent } = await paseo.agent(agentId);
-      if (!agent || agent.archivedAt || isOn(agent, target)) return [];
-      return [{ agentId, target, ...labelsOf(entries, target), resetAt, workspaceId: agent.workspaceId ?? null, title: titleOf(agent) }];
-    }));
-    return { switches: switches.sort((a, b) => a.dueAt.localeCompare(b.dueAt)), offers: offers.flat() };
+    const chats = shown.length ? await paseo.recentChats() : [];
+    return {
+      switches: switches.sort((a, b) => a.dueAt.localeCompare(b.dueAt)),
+      limited: shown.map((entry) => ({ ...entry, modelLabel: labelsOf(entries, entry).modelLabel })),
+      chats: chats.flatMap((agent) => agent.workspaceId && !agent.archivedAt && !isSubagent(agent) ? [{ agentId: agent.id, workspaceId: agent.workspaceId }] : []),
+    };
   }
 
   async function choices(paseo: Paseo): Promise<{ providers: SwitchProvider[]; chats: SwitchChat[]; loading: boolean }> {
-    const [{ entries }, { config }, settings, recent] = await Promise.all([
-      paseo.providers(), paseo.configuration(), readSettings(), paseo.recentChats(),
+    const [{ entries }, { config }, settings, recent, limited] = await Promise.all([
+      paseo.providers(), paseo.configuration(), readSettings(), paseo.recentChats(), store.limited(),
     ]);
+    const leftIn = (agentId: string) => limited.filter((row) => row.agentId === agentId && unexpired(row))
+      .sort((left, right) => left.at.localeCompare(right.at)).map(({ target }) => target);
     const usable = entries.filter((entry) => entry.enabled !== false && !!cliFor(config, entry.provider) && !!settings && isProviderOn(entry.provider, settings));
     const providers = usable.map((entry): SwitchProvider => ({
       id: entry.provider,
@@ -210,7 +266,7 @@ export function createModelSwitcher(deps: {
       providers: providers.filter((provider) => provider.models.length > 0),
       chats: recent
         .filter((agent) => !agent.archivedAt && !isSubagent(agent))
-        .map((agent) => ({ agentId: agent.id, title: titleOf(agent), provider: agent.provider, model: modelOf(agent) })),
+        .map((agent) => ({ agentId: agent.id, title: titleOf(agent), provider: agent.provider, model: modelOf(agent), left: leftIn(agent.id) })),
       loading: usable.some((entry) => entry.status === "loading"),
     };
   }
@@ -237,6 +293,7 @@ export function createModelSwitcher(deps: {
 
   async function finish(row: SwitchRow, agent: PaseoAgent | null, outcome: Pick<HistoryRecord, "outcome" | "reason">): Promise<void> {
     if (!(await change(row, () => null))) return;
+    if (outcome.outcome !== "continued") await owned(row.agentId, false);
     log(`${outcome.outcome} the switch of ${row.agentId} to ${row.target.provider}/${row.target.model}${outcome.reason ? `: ${outcome.reason}` : ""}`);
     await history.append({ agentId: row.agentId, provider: row.target.provider, model: row.modelLabel ?? row.target.model, title: agent && titleOf(agent), ...outcome })
       .catch((error) => console.error("[usage-auto-resume] could not record history", String(error)));
@@ -294,7 +351,7 @@ export function createModelSwitcher(deps: {
       }));
       return;
     }
-    await store.forget(row.agentId).catch(() => undefined);
+    await store.forget(row.agentId, row.target).catch(() => undefined);
     await finish(row, agent, { outcome: "continued" });
   }
 
@@ -325,6 +382,7 @@ export function createModelSwitcher(deps: {
   function tick(): Promise<void> {
     const paseo = attached;
     if (!paseo) return Promise.resolve();
+    probeWhenDue(paseo);
     return running ??= run(paseo)
       .catch((error) => console.error("[usage-auto-resume] model switch checks failed", String(error)))
       .finally(() => { running = null; });
@@ -338,7 +396,9 @@ export function createModelSwitcher(deps: {
   return {
     attach(paseo: Paseo) { attached = paseo; },
     list, choices, modelLimit, schedule, move, cancel, tick, limitStopped, archived,
-    dismissOffer: (agentId: string) => store.forget(agentId),
+    /** A turn can use up a limit, so the limits are read again with the next tick that is due for it. */
+    turnEnded() { active = true; },
+    has: async (agentId: string) => (await store.list()).some((row) => row.agentId === agentId),
   };
 }
 

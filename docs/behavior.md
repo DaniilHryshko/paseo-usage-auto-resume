@@ -209,7 +209,7 @@ Conversations with a reservation have an **Auto Resume** composer pill. It shows
 
 ### Model switches
 
-A model switch is kept apart from the reservation, one per chat, and both can exist at once. A switch that goes through sends a message, which cancels the reservation like any other message.
+A model switch is kept apart from the reservation, one per chat. While a chat has a switch, its reservation is off. It is turned on again when the switch is deleted, dropped or fails.
 
 | When a switch is due | Result |
 | --- | --- |
@@ -222,7 +222,9 @@ A model switch is kept apart from the reservation, one per chat, and both can ex
 
 The check reads the account and limit of the target model. The plugin API of Paseo cannot change the provider of an agent, so the plugin loads the client of the running Paseo installation and connects to the local daemon with the daemon's own credential. The connection is opened for one switch and closed after it.
 
-When a limit stop is scheduled, the plugin remembers the model, mode and thinking level. Once the chat is on another model, it offers the way back until 12 hours after the reset.
+When a limit stop is scheduled, the plugin remembers the model, mode and thinking level of the chat until 12 hours after the reset, and uses them when the chat returns to that provider.
+
+A model counts as being at its limit until the reset named by a limit notice in any chat, or by the usage of its provider. Usage is read for the model used last with each enabled provider, after a turn and at most every five minutes. While a model is at its limit, the pill is shown in the 60 most recent chats, without subagents.
 
 ### Editing a reservation
 

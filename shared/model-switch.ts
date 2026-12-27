@@ -31,17 +31,25 @@ export const ScheduledSwitchSchema = z.object({
 
 export type ScheduledSwitch = z.infer<typeof ScheduledSwitchSchema>;
 
-/** A model that stopped at its limit in a conversation which has since moved to another model. */
-export const SwitchOfferSchema = ScheduledSwitchSchema.pick({
-  agentId: true, target: true, modelLabel: true, providerLabel: true, workspaceId: true, title: true,
-}).extend({ resetAt: z.string().nullable() });
+/** A model that is at its limit now, whichever conversation or subagent used it up. */
+export const LimitedModelSchema = z.object({
+  provider: z.string(),
+  model: z.string(),
+  modelLabel: z.string(),
+  resetAt: z.string(),
+});
 
-export type SwitchOffer = z.infer<typeof SwitchOfferSchema>;
+export type LimitedModel = z.infer<typeof LimitedModelSchema>;
 
+/** `chats` are the conversations that show the control while a model is at its limit, scheduled or not. */
 export const listSwitchesRpc = defineRpc({
   name: "auto-resume.switches",
   input: z.object({}),
-  output: z.object({ switches: z.array(ScheduledSwitchSchema), offers: z.array(SwitchOfferSchema) }),
+  output: z.object({
+    switches: z.array(ScheduledSwitchSchema),
+    limited: z.array(LimitedModelSchema),
+    chats: z.array(z.object({ agentId: z.string(), workspaceId: z.string() })),
+  }),
 });
 
 const ChoiceSchema = z.object({ id: z.string(), label: z.string() });
@@ -64,6 +72,8 @@ export const SwitchChatSchema = z.object({
   title: z.string().nullable(),
   provider: z.string(),
   model: z.string().nullable(),
+  /** Models that reached their limit in this conversation, the first one first, with the settings they had there. */
+  left: z.array(ModelTargetSchema),
 });
 
 export type SwitchChat = z.infer<typeof SwitchChatSchema>;
@@ -109,12 +119,6 @@ export const moveSwitchRpc = defineRpc({
   name: "auto-resume.move-switch",
   input: z.object({ agentId: z.string(), id: z.string(), dueAt: z.iso.datetime() }),
   output: SwitchSavedSchema,
-});
-
-export const dismissOfferRpc = defineRpc({
-  name: "auto-resume.dismiss-offer",
-  input: z.object({ agentId: z.string() }),
-  output: z.object({}),
 });
 
 export const cancelSwitchRpc = defineRpc({

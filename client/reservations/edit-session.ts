@@ -111,6 +111,20 @@ function dayChoices(dueAt: string, openedAt: number, chosen: number): readonly {
   return [...choices, ...later.map((offset) => ({ offset, label: dayLabel(timeOnDay(12, 0, offset, openedAt), openedAt) }))];
 }
 
+/**
+ * Writes the zero and the colon while the user types only digits: 5, 2, 0 becomes 05:20 and 1, 7, 3, 0 becomes 17:30.
+ * After a separator the hour is taken as complete, so "1 20" is 01:20.
+ */
+export function maskTime(text: string): string {
+  const split = /^\s*(\d{1,2})[\s:.,-]+(\d*)$/.exec(text);
+  if (split) return `${split[1]!.padStart(2, "0")}:${split[2]!.slice(0, 2)}`;
+  const digits = text.replace(/\D/g, "").slice(0, 4);
+  if (digits.length < 2) return digits;
+  // No hour is above 23, so the second digit already belongs to the minutes.
+  if (Number(digits.slice(0, 2)) > 23) return `0${digits[0]}:${digits.slice(1, 3)}`;
+  return digits.length === 2 ? digits : `${digits.slice(0, 2)}:${digits.slice(2)}`;
+}
+
 /** Reads "5", "17", "520", "0520", "5:20", "5.20" and "5 20", so that a time can be typed on a number pad. */
 export function parseTime(text: string): { hours: number; minutes: number } | null {
   const match = /^\s*(\d{1,2})(?:[\s:.,-]*(\d{2}))?\s*$/.exec(text);
@@ -148,18 +162,6 @@ export function entryAt(time: TimeDraft, job: TimedRow, text: string): TimeEntry
   }
   return entry;
 }
-
-/** A tapped hour starts at :00, but keeps minutes the user already set. */
-export function withHour(time: TimeDraft, job: TimedRow, hour: number): TimeEntry {
-  const minutes = time.entry.text === time.start.text ? 0 : parseTime(time.entry.text)?.minutes ?? 0;
-  return entryAt(time, job, timeText(hour, minutes));
-}
-
-export function withMinute(time: TimeDraft, job: TimedRow, minute: number): TimeEntry {
-  return entryAt(time, job, timeText((parseTime(time.entry.text) ?? parseTime(time.start.text))!.hours, minute));
-}
-
-const timeText = (hours: number, minutes: number) => `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 
 function timeEditorStart(job: TimedRow, now: number): TimeEntry & { openedAt: number } {
   return { text: clockLabel(job.dueAt), day: Math.max(0, dayOffset(job.dueAt, now)), openedAt: now };

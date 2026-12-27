@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import type { ScheduledJob } from "../../shared/rpc";
-import { editorLocks, editSession, entryAt, openEditor, readTimeField, timeDraft, withHour, withMinute, type EditEvent, type EditSession } from "./edit-session";
+import { editorLocks, editSession, entryAt, maskTime, openEditor, readTimeField, timeDraft, type EditEvent, type EditSession } from "./edit-session";
 
 const DUE = "2026-10-06T05:02:00.000Z";
 const job = (fields: Partial<ScheduledJob> = {}): ScheduledJob => ({
@@ -270,12 +270,13 @@ test("a new time lands on the first day it is allowed, unless the user chose the
   assert.equal(entryAt(draft, { ...row, resetAt: on(9, 4, 0).toISOString() }, "520").day, 3, "a weekly reset moves it further");
 });
 
-test("two taps set a time: an hour starts at :00 and keeps minutes that were set", () => {
-  const row = { dueAt: on(6, 21, 47).toISOString(), resetAt: null };
-  const draft = timeDraft(row, NOW);
-  const hour = { ...draft, entry: withHour(draft, row, 5) };
-  assert.deepEqual(hour.entry, { text: "05:00", day: 1 });
-  const both = { ...hour, entry: withMinute(hour, row, 20) };
-  assert.deepEqual(both.entry, { text: "05:20", day: 1 });
-  assert.deepEqual(withHour(both, row, 18), { text: "18:20", day: 0 });
+test("a time is typed with digits only", () => {
+  const typed = (keys: string) => [...keys].reduce((text, key) => maskTime(text + key).slice(0, 5), "");
+  for (const [keys, shown] of [
+    ["520", "05:20"], ["5 20", "05:20"], ["5:20", "05:20"], ["0520", "05:20"], ["1730", "17:30"], ["17.30", "17:30"], ["1 20", "01:20"], ["930", "09:30"], ["2415", "02:41"], ["5", "5"], ["17", "17"],
+  ] as const) assert.equal(typed(keys), shown, keys);
+  assert.equal(maskTime("05:2"), "05:2", "deleting from the end is not undone");
+  assert.equal(maskTime("05:"), "05:");
+  assert.equal(maskTime("05"), "05");
+  assert.equal(maskTime(""), "");
 });

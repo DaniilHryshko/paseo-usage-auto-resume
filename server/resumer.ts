@@ -414,6 +414,7 @@ export function createResumer(options: {
     scan,
     scanIfAttached,
     ...lists,
+    reservationOf: async (agentId: string) => (await rows.list()).find((job) => job.agentId === agentId && job.state === "pending"),
     setEnabled: rows.setEnabled,
     setAllEnabled: rows.setAllEnabled,
     reschedule: rows.reschedule,

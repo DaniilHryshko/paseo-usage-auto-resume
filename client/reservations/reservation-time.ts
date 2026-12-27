@@ -39,16 +39,3 @@ export function delayChoices(job: ScheduledJob, now: number): DelayChoice[] {
     return { label, spoken, dueAt, problem: rescheduleProblem(job, dueAt, now) };
   });
 }
-
-/** Times counted from now, for the editor. The chips on a reservation count from its own time instead. */
-export function quickTimes(job: TimedRow, now: number): DelayChoice[] {
-  const { earliestMinute } = rescheduleWindow(job.resetAt, now);
-  const at = (label: string, spoken: string, time: number): DelayChoice => {
-    const dueAt = new Date(time).toISOString();
-    return { label, spoken, dueAt, problem: rescheduleProblem(job, dueAt, now) };
-  };
-  const reset = job.resetAt && Date.parse(job.resetAt) > now
-    ? [at("At reset", "When the limit resets", earliestMinute)] : [];
-  return [...reset, ...[1, 2, 5].map((hours) =>
-    at(`In ${hours}h`, `In ${hours} hour${hours === 1 ? "" : "s"}`, wholeMinuteAtOrAfter(now + hours * 3_600_000)))];
-}

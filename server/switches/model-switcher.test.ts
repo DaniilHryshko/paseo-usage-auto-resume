@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import type { ModelTarget } from "../../shared/model-switch";
 import { DEFAULT_PROVIDER_SETTINGS, DEFAULT_RESUME_SETTINGS, type ProviderSettings } from "../../shared/settings";
 import { unknownCheck, type SubscriptionCheck } from "../accounts/quota";
@@ -38,6 +39,8 @@ async function setup(t: TestContext) {
     history: [] as HistoryRecord[],
     checked: [] as Array<[string, string | null]>,
     onCheck: () => {},
+    owned: [] as Array<[string, boolean]>,
+    changes: 0,
   };
   const paseo = {
     agent: async (): Promise<AgentRead> => ({ kind: "found", agent: world.agent, project: null }),
@@ -66,14 +69,17 @@ async function setup(t: TestContext) {
       readSettings: async () => world.settings,
       readResumeSettings: async () => DEFAULT_RESUME_SETTINGS,
       readSubscription: async ({ agent }) => { world.checked.push([agent.provider, agent.model]); world.onCheck(); return world.check; },
+      onChange: () => { world.changes += 1; },
+      onOwned: async (agentId, value) => { world.owned.push([agentId, value]); },
       now: () => new Date(world.now),
     });
     switcher.attach(paseo);
     return switcher;
   };
-  return { world, paseo, store, start, switcher: start(), at: (iso: string) => { world.now = Date.parse(iso); } };
+  return { world, paseo, store, start, switcher: start(), changes: () => world.changes, at: (iso: string) => { world.now = Date.parse(iso); } };
 }
 
+const until = async (done: () => boolean) => { for (let count = 0; count < 200 && !done(); count += 1) await setTimeout(5); assert.ok(done()); };
 const outcomes = (history: HistoryRecord[]) => history.map(({ outcome, reason, model }) => [outcome, reason, model]);
 
 test("a chat on Astra goes back to Opus when the limit of Opus resets", async (t) => {
@@ -217,33 +223,72 @@ test("a switch canceled during the usage check is not sent", async (t) => {
   assert.deepEqual([await canceled, world.moves.length], [true, 0]);
 });
 
-test("a chat that left a limited model is offered the way back, with the mode and thinking it had", async (t) => {
-  const { world, paseo, switcher, at } = await setup(t);
+test("a chat remembers the settings it had on the models that reached their limit in it", async (t) => {
+  const { world, paseo, store, switcher } = await setup(t);
   const onOpus = { ...world.agent, provider: "claude", model: "opus", currentModeId: "bypassPermissions", thinkingOptionId: "medium" };
   await switcher.limitStopped(onOpus, RESET);
-  const offered = async () => (await switcher.list(paseo)).offers.map(({ target, resetAt }) => [target, resetAt]);
-  const astra = world.agent;
-  world.agent = onOpus;
-  assert.deepEqual(await offered(), [], "nothing to return to while it is still there");
-  world.agent = astra;
-  assert.deepEqual(await offered(), [[OPUS, RESET]]);
   world.now += 60_000;
-  await switcher.limitStopped(astra, "2026-12-27T09:00:00.000Z");
-  assert.deepEqual(await offered(), [[OPUS, RESET]], "Astra at its own limit still goes back to Opus");
-  world.agent = onOpus;
-  assert.deepEqual(await offered(), [], "and Opus is not asked to go back to Astra");
-  world.agent = astra;
-  at("2026-12-27T01:05:00.000Z");
+  await switcher.limitStopped(world.agent, "2026-12-27T09:00:00.000Z");
+  const left = async () => (await switcher.choices(paseo)).chats[0]!.left;
+  assert.deepEqual((await left()).map(({ model }) => model), ["opus", "astra"]);
+  assert.deepEqual((await left())[0], OPUS);
+  world.check = ready;
+  await switcher.schedule(paseo, "a", OPUS, null);
+  await switcher.tick();
+  assert.deepEqual((await left()).map(({ model }) => model), ["astra"]);
+  assert.deepEqual((await store.limited()).length, 1);
+});
+
+test("while any model is at its limit every chat has the control, also when no chat here stopped at it", async (t) => {
+  const { world, paseo, switcher, changes } = await setup(t);
+  assert.deepEqual(await switcher.list(paseo), { switches: [], limited: [], chats: [] });
+  await switcher.tick();
+  await until(() => changes() === 1);
+  assert.deepEqual(world.checked, [["codex", "astra"]], "a model in use is read, not every model");
+  assert.deepEqual(await switcher.list(paseo), {
+    switches: [], limited: [{ provider: "codex", model: "astra", modelLabel: "Astra", resetAt: RESET }], chats: [{ agentId: "a", workspaceId: "w" }],
+  });
+  world.now += 10 * 60_000;
+  await switcher.tick();
+  assert.equal(world.checked.length, 1, "without a turn nothing is read again");
+  switcher.turnEnded();
+  world.check = ready;
+  await switcher.tick();
+  await until(() => changes() === 2);
+  assert.deepEqual((await switcher.list(paseo)).limited, [], "a limit lifted early removes the control");
+});
+
+test("a limit notice counts for all chats until its reset, and a turned off provider does not count", async (t) => {
+  const { world, paseo, switcher, at } = await setup(t);
+  await switcher.limitStopped({ ...world.agent, id: "other", provider: "claude", model: "opus" }, RESET);
+  assert.deepEqual((await switcher.list(paseo)).limited.map(({ modelLabel }) => modelLabel), ["Opus 5.6"]);
   world.check = unknownCheck();
   assert.deepEqual(await switcher.schedule(paseo, "a", OPUS, null), { saved: true, dueAt: DUE }, "the notice's reset stands in for an unreadable limit");
-  assert.deepEqual(await offered(), [], "a scheduled chat needs no offer");
+  world.settings = { ...DEFAULT_PROVIDER_SETTINGS, disabledProviders: ["claude"] };
+  assert.deepEqual((await switcher.list(paseo)).chats, []);
+  world.settings = DEFAULT_PROVIDER_SETTINGS;
+  at(RESET);
+  assert.deepEqual((await switcher.list(paseo)).limited, []);
+});
+
+test("the chat's reservation is held while the switch exists and released when it ends without continuing", async (t) => {
+  const { world, paseo, switcher, at } = await setup(t);
+  await switcher.schedule(paseo, "a", OPUS, null);
+  assert.deepEqual(world.owned, [["a", true]]);
+  await switcher.cancel("a", (await switcher.list(paseo)).switches[0]!.id);
+  assert.deepEqual(world.owned.at(-1), ["a", false]);
+  await switcher.schedule(paseo, "a", OPUS, null);
+  world.check = ready;
+  at(DUE);
+  await switcher.tick();
+  assert.deepEqual([world.moves.length, world.owned.at(-1)], [1, ["a", true]], "a continued chat needs its reservation no more");
 });
 
 test("the choices are selectable models of providers whose limits can be checked", async (t) => {
   const { world, paseo, switcher } = await setup(t);
   const choices = await switcher.choices(paseo);
   assert.deepEqual(choices.providers.map(({ id, models }) => [id, models.map((model) => model.id)]), [["claude", ["opus"]], ["codex", ["astra", "sol"]]]);
-  assert.deepEqual(choices.chats, [{ agentId: "a", title: "Orchestrator", provider: "codex", model: "astra" }]);
+  assert.deepEqual(choices.chats, [{ agentId: "a", title: "Orchestrator", provider: "codex", model: "astra", left: [] }]);
   world.settings = { ...DEFAULT_PROVIDER_SETTINGS, disabledProviders: ["codex"] };
   assert.deepEqual((await switcher.choices(paseo)).providers.map(({ id }) => id), ["claude"]);
 });

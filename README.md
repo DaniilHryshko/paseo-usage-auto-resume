@@ -69,19 +69,21 @@ In the conversation, select **Auto Resume** beside the message box. If your limi
 
 Example: Opus hits its limit, you move the chat to a Codex model, and that one hits its limit too. The original plugin can only wait for the model the chat is on now. This fork can bring the chat back to Opus as soon as the limit of **Opus** resets.
 
-![The offer to bring a chat back to the model that hit its limit](assets/model-switch.png)
+![The list of models in the Auto Resume popover](assets/model-switch.png)
 
-- **Back to Opus 5.6?** appears above the message box after a chat has left a model at its limit. One press schedules the return, with the mode and thinking level it had there.
-- To choose any other provider and model, open **Auto Resume** above the message box and select **Continue on another model**. For a chat without a reservation, use **Schedule a model for a chat** on the **Auto Resume** screen.
-- By default the switch follows the limit of the chosen model. You can also set a time.
+- The **Auto Resume** pill is above the message box of every recent chat while any model of an enabled provider is at its limit, whichever model that chat uses.
+- The line **Continue on** in the popover picks the model. Models at their limit come first, with their reset time.
+- The time is filled in at once: two minutes after the limit of the chosen model resets. Press the button to confirm it, or type another time.
+- A chat continues on one model. While another one is scheduled, the reservation for the current model is off. Pick the current model again to go back to it.
+- For a chat that is not open, use **Schedule a model for a chat** on the **Auto Resume** screen.
 
-When it is due, the plugin checks the limit of the chosen model, moves the same chat to it and sends the continue message. A running turn or an open permission request is never cut off: the switch waits for it. Your own messages do not cancel a switch; delete it with the trash button. Changing the provider makes Paseo hand over the conversation history and ends the background subagents of the previous provider.
+When it is due, the plugin checks the limit of the chosen model, moves the same chat to it and sends the continue message. The chat gets back the mode and thinking level it had on that provider; otherwise you choose the permissions. A running turn or an open permission request is never cut off: the switch waits for it. Your own messages do not cancel a switch; delete it with the trash button. Changing the provider makes Paseo hand over the conversation history and ends the background subagents of the previous provider.
 
 Switching was tested on Paseo 0.22.4. It needs a Paseo version that can change the provider of an existing chat; the rest works from 0.16.0.
 
-## Set a time quickly
+## Type a time
 
-Press the pencil, then **At reset**, **In 1h**, **In 2h** or **In 5h** to save at once, or pick the hour and the minute from the grid. When typing, `520`, `5:20`, `5.20` and `05:20` all mean 05:20, and `5` means 05:00. The day follows the time you choose.
+Digits are enough: `5`, `2`, `0` becomes 05:20 and `1730` becomes 17:30. For 01:20, type `0120` or `1 20`. The day follows the time you type.
 
 ## Settings
 
@@ -111,7 +113,7 @@ Some Antigravity versions can report an earlier failure after a successful reply
 
 - **Local access.** The plugin reads agent state, recent limit messages, prompt times and CLI sign-ins. For OpenCode it also reads the local session database and, when needed, the authentication file.
 - **Storage.** Reservations, extra instructions, settings, recent activity and route conflicts are stored on the daemon host. Scheduled model switches and the model a chat left at its limit are stored there too. Extra instructions are deleted from the reservation after sending. The plugin never saves or logs sign-in tokens, gateway keys or OpenCode keys.
-- **Network and costs.** Account checks can contact providers without using model turns. When checking usage through a trusted codex-lb gateway, the plugin sends that gateway its configured key. Paseo sends the continue message and extra instructions to your existing agent. Resumed work can use tools and incur charges.
+- **Network and costs.** Account checks can contact providers without using model turns. To notice a used up limit, the plugin reads the usage of the providers you use at most every five minutes, and only after a turn. When checking usage through a trusted codex-lb gateway, the plugin sends that gateway its configured key. Paseo sends the continue message and extra instructions to your existing agent. Resumed work can use tools and incur charges.
 
 ## Update and remove
 

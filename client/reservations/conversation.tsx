@@ -18,7 +18,7 @@ import { filled, outlined, pressFeedback } from "../common/button-styles";
 import { TimeEditor } from "./time-editor";
 import { useEditSession } from "./use-edit-session";
 import { Toggle } from "../common/toggle";
-import { ModelSwitchSection } from "./model-switch";
+import { ModelControls } from "./model-switch";
 import { PopoverBody } from "./popover-body";
 
 export function ConversationControls(props: PluginButtonContentProps) {
@@ -96,10 +96,7 @@ function AgentControls({ agentId, theme, host, layout, close }: PluginButtonCont
         {query.isPending ? <ActivityIndicator color={colors.foregroundMuted} /> : !query.data ? <>
           <Text accessibilityRole="alert" style={muted}>Couldn’t load this reservation.</Text>
           {button("Refresh status", () => void query.refetch(), "RefreshCw", query.isFetching)}
-        </> : !job ? <>
-          <Text style={muted}>Nothing scheduled for this conversation.</Text>
-          {button("Close", close, "X", false)}
-        </> : <>
+        </> : <ModelControls agentId={agentId} hostId={host.id} theme={theme} job={job}>{job ? <>
           {editing === "time" && !busy && session?.time ? <TimeEditor key={job.dueAt} job={job} now={now} compact stackDays theme={theme} locked={disabled}
             time={session.time} onChange={(entry) => dispatch({ type: "set-time", entry })}
             onSave={(dueAt) => action.mutate({ kind: "move", job, dueAt })} onCancel={() => dispatch({ type: "cancel" })} /> : (
@@ -169,10 +166,7 @@ function AgentControls({ agentId, theme, host, layout, close }: PluginButtonCont
           <ResumeNow key={resumeConfirmKey(job)} theme={theme} disabled={changeLocked} pending={resume.isPending}
             onSend={() => resume.mutate(job)} />
           {action.isPending ? <ActivityIndicator size="small" color={colors.foregroundMuted} /> : null}
-        </>}
-        <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 16 }}>
-          <ModelSwitchSection agentId={agentId} hostId={host.id} theme={theme} />
-        </View>
+        </> : null}</ModelControls>}
       </View>
     </PopoverBody>
   );

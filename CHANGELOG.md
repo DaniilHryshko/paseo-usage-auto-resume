@@ -2,6 +2,16 @@
 
 All notable user-facing changes to Usage Auto Resume are documented in this file.
 
+## 1.6.0 - 2026-12-27
+
+### Changed
+
+- Changed the model choice to one line in the **Auto Resume** popover; the second pill is gone
+- Changed the pill to appear in every recent chat while any model is at its limit, not only when the model of that chat is
+- Changed a newly picked model to fill in its time at once, two minutes after its limit resets
+- Changed the time field to write the zero and the colon itself (`520` becomes 05:20) and removed the hour and minute grid and the preset times
+- Changed a chat to continue on one model: its reservation is off while another model is scheduled
+
 ## 1.5.0 - 2026-12-27
 
 First release of the DaniilHryshko fork. It also contains the unreleased changes that the original project had after 1.4.6.
