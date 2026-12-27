@@ -1,5 +1,7 @@
 # Usage Auto Resume
 
+> 이 저장소는 [babo-jeonguk/paseo-usage-auto-resume](https://github.com/babo-jeonguk/paseo-usage-auto-resume)의 포크입니다. 추가된 기능은 [영문 README](README.md#continue-on-another-model)를 참고하세요.
+
 **한도가 풀릴 때까지 기다리는 일은 Auto Resume에 맡기세요.**
 
 Codex, Claude, Antigravity, OpenCode가 사용 한도로 멈추면 이 [Paseo](https://paseo.sh) 플러그인이 같은 에이전트에게 남은 작업을 이어가도록 요청합니다. 이제 “계속해” 한마디를 보내려고 한도가 풀리는 시각에 맞춰 돌아올 필요가 없습니다.

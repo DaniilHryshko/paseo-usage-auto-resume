@@ -4,7 +4,9 @@
 
 If Codex, Claude, Antigravity or OpenCode hits a usage limit in the middle of a task, you can step away. This [Paseo](https://paseo.sh) plugin asks the same agent to pick up where it left off, so you don’t have to come back just to type “continue.”
 
-[한국어](README.ko.md)
+> **This is a fork** of [babo-jeonguk/paseo-usage-auto-resume](https://github.com/babo-jeonguk/paseo-usage-auto-resume). It adds [continuing on another model](#continue-on-another-model) and a faster way to set the time. Everything else follows the original.
+
+[한국어](README.ko.md) (does not cover the additions of this fork)
 
 ![Auto Resume in Paseo with reservations grouped by day and recent activity](assets/auto-resume.png)
 
@@ -41,7 +43,7 @@ On Paseo 0.17+, include `acp` in custom Antigravity launch commands. Reopening a
 Run on each machine hosting agents you want to resume.
 
 ```bash
-paseo plugin install github:babo-jeonguk/paseo-usage-auto-resume
+paseo plugin install github:DaniilHryshko/paseo-usage-auto-resume
 ```
 
 Open **Auto Resume** in the sidebar. An empty list is normal when nothing is scheduled. Keep using your agents as usual.
@@ -62,6 +64,24 @@ If you see **Waiting for account verification** or **Waiting for usage verificat
 In the conversation, select **Auto Resume** beside the message box. If your limit lifted early, select **Resume now** and confirm. This also works when the switch is off. Required account and usage checks still apply.
 
 ![Conversation controls for changing the time, adding instructions and resuming now](assets/composer.png)
+
+## Continue on another model
+
+Example: Opus hits its limit, you move the chat to a Codex model, and that one hits its limit too. The original plugin can only wait for the model the chat is on now. This fork can bring the chat back to Opus as soon as the limit of **Opus** resets.
+
+![The offer to bring a chat back to the model that hit its limit](assets/model-switch.png)
+
+- **Back to Opus 5.6?** appears above the message box after a chat has left a model at its limit. One press schedules the return, with the mode and thinking level it had there.
+- To choose any other provider and model, open **Auto Resume** above the message box and select **Continue on another model**. For a chat without a reservation, use **Schedule a model for a chat** on the **Auto Resume** screen.
+- By default the switch follows the limit of the chosen model. You can also set a time.
+
+When it is due, the plugin checks the limit of the chosen model, moves the same chat to it and sends the continue message. A running turn or an open permission request is never cut off: the switch waits for it. Your own messages do not cancel a switch; delete it with the trash button. Changing the provider makes Paseo hand over the conversation history and ends the background subagents of the previous provider.
+
+Switching was tested on Paseo 0.22.4. It needs a Paseo version that can change the provider of an existing chat; the rest works from 0.16.0.
+
+## Set a time quickly
+
+Press the pencil, then **At reset**, **In 1h**, **In 2h** or **In 5h** to save at once, or pick the hour and the minute from the grid. When typing, `520`, `5:20`, `5.20` and `05:20` all mean 05:20, and `5` means 05:00. The day follows the time you choose.
 
 ## Settings
 
@@ -90,7 +110,7 @@ Some Antigravity versions can report an earlier failure after a successful reply
 ## Privacy and billing
 
 - **Local access.** The plugin reads agent state, recent limit messages, prompt times and CLI sign-ins. For OpenCode it also reads the local session database and, when needed, the authentication file.
-- **Storage.** Reservations, extra instructions, settings, recent activity and route conflicts are stored on the daemon host. Extra instructions are deleted from the reservation after sending. The plugin never saves or logs sign-in tokens, gateway keys or OpenCode keys.
+- **Storage.** Reservations, extra instructions, settings, recent activity and route conflicts are stored on the daemon host. Scheduled model switches and the model a chat left at its limit are stored there too. Extra instructions are deleted from the reservation after sending. The plugin never saves or logs sign-in tokens, gateway keys or OpenCode keys.
 - **Network and costs.** Account checks can contact providers without using model turns. When checking usage through a trusted codex-lb gateway, the plugin sends that gateway its configured key. Paseo sends the continue message and extra instructions to your existing agent. Resumed work can use tools and incur charges.
 
 ## Update and remove
@@ -111,8 +131,8 @@ To also erase reservations, recent activity and route conflicts, delete `plugin-
 
 ## Help and contributions
 
-[Troubleshooting](docs/troubleshooting.md) · [Reservation rules and data access](docs/behavior.md) · [Development](docs/development.md) · [Issues](https://github.com/babo-jeonguk/paseo-usage-auto-resume/issues)
+[Troubleshooting](docs/troubleshooting.md) · [Reservation rules and data access](docs/behavior.md) · [Development](docs/development.md) · [Issues of this fork](https://github.com/DaniilHryshko/paseo-usage-auto-resume/issues) · [Original project](https://github.com/babo-jeonguk/paseo-usage-auto-resume)
 
 ## Credits and license
 
-[MIT](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md). Inspired by [chat-resume](https://github.com/panrafal/paseo-plugins/tree/main/chat-resume), [paseo-continuity](https://github.com/keefeere/paseo-continuity), [paseo-limits](https://github.com/ortschun/paseo-limits) and [paseo-defer](https://github.com/tomgrin10/paseo-defer).
+[MIT](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md). Based on [Usage Auto Resume](https://github.com/babo-jeonguk/paseo-usage-auto-resume) by babo-jeonguk. Inspired by [chat-resume](https://github.com/panrafal/paseo-plugins/tree/main/chat-resume), [paseo-continuity](https://github.com/keefeere/paseo-continuity), [paseo-limits](https://github.com/ortschun/paseo-limits) and [paseo-defer](https://github.com/tomgrin10/paseo-defer).

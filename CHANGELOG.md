@@ -2,6 +2,20 @@
 
 All notable user-facing changes to Usage Auto Resume are documented in this file.
 
+## 1.5.0 - 2026-12-27
+
+First release of the DaniilHryshko fork. It also contains the unreleased changes that the original project had after 1.4.6.
+
+### Added
+
+- Added continuing a chat on another provider or model when the limit of that model resets, from the conversation and from the **Auto Resume** screen
+- Added an offer to return to the model a chat left at its limit
+- Added one-press times (**At reset**, **In 1h**, **In 2h**, **In 5h**) and an hour and minute grid to the time editor
+
+### Changed
+
+- Changed the time field to accept short forms such as `5`, `520`, `5.20` and `5 20`, and to move the day by itself when the time needs it
+
 ## 1.4.6 - 2026-12-21
 
 ### Changed

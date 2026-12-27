@@ -6,6 +6,7 @@ You can close the app while the Paseo daemon keeps running. If you come back ear
 
 - **See what’s next.** Open **Auto Resume** in the sidebar for upcoming resumes across providers and workspaces. Check **Recent activity** to see how earlier attempts ended.
 - **Adjust a resume.** Skip it, move it or add one-time instructions. If your limit lifts early, open **Auto Resume** beside the message box and choose **Resume now**.
+- **Continue on another model.** Bring a chat back to the model that ran out first, or to any other one, when the limit of that model resets.
 - **Set your defaults.** Choose providers and customize the continue message. Background agents and experimental overload retries are off by default.
 
 ## Requirements

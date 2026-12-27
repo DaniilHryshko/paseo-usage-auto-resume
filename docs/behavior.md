@@ -207,6 +207,23 @@ Times use the viewing device's time zone. The time left until a due time, on the
 
 Conversations with a reservation have an **Auto Resume** composer pill. It shows the reservation time (a **Retry** time for an overload retry), **Resume off**, **Resuming…**, or a **Check** time for verification waits. Selecting it opens a popover on desktop or a sheet on mobile. When its contents are taller than the space, they scroll. In a browser at phone width on Paseo 0.20, dragging down on the sheet's contents does not close it. Its handle and a tap outside it do. The reservation time has an edit button for the time editor and **+10m**, **+30m** and **+1h** below it, followed by the same per-reservation switch, the reservation's **extra instructions** and **Resume now**. Delays start from the reservation time and use the [same editing range](#time-and-switches). The pill remains available while off and disappears after execution, skip or cancellation. Sending jobs cannot be edited.
 
+### Model switches
+
+A model switch is kept apart from the reservation, one per chat, and both can exist at once. A switch that goes through sends a message, which cancels the reservation like any other message.
+
+| When a switch is due | Result |
+| --- | --- |
+| A turn is running, or a permission request is open | Wait, and check again after the turn or on the next tick. |
+| Background work of the current provider is running | Wait up to 30 minutes past the due time. |
+| The target model is still at its limit | Move to its reset plus two minutes. |
+| The limit cannot be verified | Check again after 15 minutes. |
+| Target on API billing or turned off, chat archived, missing, a subagent or already on the model | Drop the switch and record why. |
+| The switch fails | Try again after five minutes, three times in all. |
+
+The check reads the account and limit of the target model. The plugin API of Paseo cannot change the provider of an agent, so the plugin loads the client of the running Paseo installation and connects to the local daemon with the daemon's own credential. The connection is opened for one switch and closed after it.
+
+When a limit stop is scheduled, the plugin remembers the model, mode and thinking level. Once the chat is on another model, it offers the way back until 12 hours after the reset.
+
 ### Editing a reservation
 
 | Action | If the reservation moved since display |
@@ -306,6 +323,8 @@ Continue prompts are sent through Paseo to the existing agent and its provider. 
 | Resume jobs, CLI, hashed account/model identity (and OpenCode Go credential/model identity), sanitized launch/store selectors, Keychain lookup username, boolean credential-presence flags, one-way fingerprints of automation tokens and session gateway routes, and reservations' extra instructions until they are sent or the reservation ends | `$PASEO_HOME/plugin-data/usage-auto-resume/jobs.json` |
 | Agent ID and provider for an unresolved route conflict until a fresh session opens or the agent is forgotten | `$PASEO_HOME/plugin-data/usage-auto-resume/route-conflicts.json` |
 | Recent activity: result and reason, agent ID, provider and the conversation title when recorded, kept for 24 hours | `$PASEO_HOME/plugin-data/usage-auto-resume/history.json` |
+| Scheduled model switches: agent ID, target provider, model, mode and thinking level, and times | `$PASEO_HOME/plugin-data/usage-auto-resume/switches.json` |
+| The model a chat was on when it hit a limit, and the reset | `$PASEO_HOME/plugin-data/usage-auto-resume/limited-models.json` |
 | Provider switches, the background-agents switch and each provider's trusted gateway base URLs | `$PASEO_HOME/plugin-settings/usage-auto-resume/providers.json` |
 | Continue prompt (`null` uses the default) and Labs overload switch (default false) | `$PASEO_HOME/plugin-settings/usage-auto-resume/resume.json` |
 
