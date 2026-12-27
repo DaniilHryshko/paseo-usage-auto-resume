@@ -18,7 +18,8 @@ async function findings(file: string, code: string[]): Promise<string[]> {
 // The order is repeated here instead of read from the configuration, so that a change of the order there fails this
 // test.
 const open: Record<string, string[]> = {
-  "server": ["server/stops", "server/reservations", "server/accounts", "server/session", "server/paseo", "shared"],
+  "server": ["server/switches", "server/stops", "server/reservations", "server/accounts", "server/session", "server/paseo", "shared"],
+  "server/switches": ["server/stops", "server/reservations", "server/accounts", "server/session", "server/paseo", "shared"],
   "server/stops": ["server/reservations", "server/accounts", "server/session", "server/paseo", "shared"],
   "server/reservations": ["server/accounts", "server/session", "server/paseo", "shared"],
   "server/accounts": ["server/session", "server/paseo", "shared"],

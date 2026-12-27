@@ -6,8 +6,8 @@ const READ_RETRY_MS = [50, 200, 1000];
 
 export function createRowFile<T>(options: {
   path: string;
-  noun: "job" | "history" | "route conflict";
-  field: "jobs" | "entries" | "conflicts";
+  noun: "job" | "history" | "route conflict" | "model switch" | "limited model";
+  field: "jobs" | "entries" | "conflicts" | "switches" | "limited";
   decode: (raw: unknown) => T | null;
   /**
    * With `strict`, damaged content or a row this version cannot read must fail every read and change: taken as empty,

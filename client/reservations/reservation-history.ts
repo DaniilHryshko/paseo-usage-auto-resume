@@ -18,10 +18,11 @@ const CANCEL_REASONS: Partial<Record<HistoryReason, string>> = {
   unsupported_cli: "unsupported CLI",
   overload_off: "overload retry turned off",
   subagent: "subagent managed by parent",
+  already_on_model: "already on this model",
 };
 
-export function historyLabel(entry: Pick<HistoryEntry, "outcome" | "reason" | "trigger" | "kind">): string {
-  const label = outcomeLabel(entry);
+export function historyLabel(entry: Pick<HistoryEntry, "outcome" | "reason" | "trigger" | "kind" | "model">): string {
+  const label = entry.model ? `${outcomeLabel(entry)} · ${entry.model}` : outcomeLabel(entry);
   return entry.trigger === "manual" ? `${label} · Resume now` : label;
 }
 

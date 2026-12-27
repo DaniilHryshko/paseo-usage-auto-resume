@@ -30,6 +30,7 @@ export function scriptedPaseo(script: PaseoScript, note: (call: string, agentId?
     configuration: operation("configuration", "cli"),
     scanCandidates: operation("scanCandidates", "scan"),
     providers: operation("providers", "providers"),
+    recentChats: operation("recentChats", "chats"),
     labels: operation("labels", "labels"),
     sendContinue: operation("sendContinue", "send"),
   };

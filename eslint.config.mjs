@@ -10,6 +10,7 @@ const ownRepository = githubRepository(JSON.parse(readFileSync(new URL("package.
 const sides = [
   [
     ["server"],
+    ["server/switches"],
     ["server/stops"],
     ["server/reservations"],
     ["server/accounts"],
@@ -55,6 +56,8 @@ export default defineConfig([
     rules: { "no-restricted-syntax": ["error", { selector: "Program", message: "This folder has no place in the import order: add it to sides in eslint.config.mjs." }] },
   },
   ...importDirection,
+  // This file loads modules of the running Paseo installation, whose location is known only at run time.
+  { files: ["server/switches/local-daemon.ts"], rules: { "no-restricted-syntax": "off" } },
   {
     files: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
     plugins: { comments: commentRules },

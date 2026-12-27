@@ -5,10 +5,17 @@ import { createPaseoBinder } from "./server/paseo/paseo-adapter";
 import { discoverGateway, discoverProviders } from "./server/accounts/providers";
 import { createResumer } from "./server/resumer";
 import { createJobStore } from "./server/reservations/store";
+import { createSubscriptionReader } from "./server/accounts/subscription";
+import { createModelMover } from "./server/switches/local-daemon";
+import { createModelSwitcher } from "./server/switches/model-switcher";
+import { createSwitchStore } from "./server/switches/switch-store";
+import { cancelSwitchRpc, dismissOfferRpc, listSwitchesRpc, modelLimitRpc, moveSwitchRpc, scheduleSwitchRpc, switchChoicesRpc } from "./shared/model-switch";
 import { changesSubscription, discoverGatewayRpc, listHistoryRpc, listProvidersRpc, listScheduledRpc, rescheduleRpc, resumeNowRpc, setAllEnabledRpc, setEnabledRpc, setNoteRpc } from "./shared/rpc";
 import { providerSettings, resumeSettings } from "./shared/settings";
 
 const TICK_MS = 30_000;
+/** Paseo reports a turn as ended a moment before the agent is idle, which a waiting model switch needs. */
+const AFTER_TURN_MS = 3_000;
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(providerSettings);
@@ -17,30 +24,47 @@ export default function contribute(server: PluginServerContext) {
   const changes = createChangeFeed();
   const changeSubscriptions = createChangeSubscriptions(changes);
   const notifyChange = () => changes.notify();
-  const bind = createPaseoBinder();
+  const report = (error: unknown) => console.error("[usage-auto-resume] hook failed", String(error));
+  const history = createHistoryStore({ onChange: notifyChange });
+  const readSettings = async () => {
+    const current = await settings.read();
+    if (current.status === "ready") return current.values;
+    console.error("[usage-auto-resume] settings unreadable; automatic resumes are waiting", current.error);
+    return null;
+  };
+  const readResumeSettings = async () => {
+    const current = await promptSettings.read().catch((error: unknown) => ({ status: "invalid" as const, error: String(error) }));
+    if (current.status === "ready") {
+      resumeError = null;
+      return current.values;
+    }
+    if (current.error !== resumeError) {
+      console.error("[usage-auto-resume] resume settings unreadable; sending the built-in prompt, overload retries waiting", current.error);
+    }
+    resumeError = current.error;
+    return null;
+  };
+  const switcher = createModelSwitcher({
+    store: createSwitchStore(undefined, notifyChange),
+    mover: createModelMover(),
+    history,
+    readSettings,
+    readResumeSettings,
+    readSubscription: createSubscriptionReader(),
+  });
+  const toPaseo = createPaseoBinder();
+  const bind = (raw: Parameters<typeof toPaseo>[0]) => {
+    const paseo = toPaseo(raw);
+    switcher.attach(paseo);
+    return paseo;
+  };
   const resumer = createResumer({
     store: createJobStore(undefined, notifyChange),
-    history: createHistoryStore({ onChange: notifyChange }),
-    readSettings: async () => {
-      const current = await settings.read();
-      if (current.status === "ready") return current.values;
-      console.error("[usage-auto-resume] settings unreadable; automatic resumes are waiting", current.error);
-      return null;
-    },
-    readResumeSettings: async () => {
-      const current = await promptSettings.read().catch((error: unknown) => ({ status: "invalid" as const, error: String(error) }));
-      if (current.status === "ready") {
-        resumeError = null;
-        return current.values;
-      }
-      if (current.error !== resumeError) {
-        console.error("[usage-auto-resume] resume settings unreadable; sending the built-in prompt, overload retries waiting", current.error);
-      }
-      resumeError = current.error;
-      return null;
-    },
+    history,
+    readSettings,
+    readResumeSettings,
+    onLimit: (agent, resetAt) => void switcher.limitStopped(agent, resetAt).catch(report),
   });
-  const report = (error: unknown) => console.error("[usage-auto-resume] hook failed", String(error));
   void resumer.recover();
 
   // Turning background resumption on must start a scan: stops of background agents were skipped while it was off, and
@@ -70,10 +94,12 @@ export default function contribute(server: PluginServerContext) {
       const host = bind(paseo);
       void resumer.attach(host);
       void resumer.onTurnEnded(event, host).catch(report);
+      setTimeout(() => void switcher.tick(), AFTER_TURN_MS).unref();
     }),
     server.addHook("agent.archive.after", async (event, { paseo }) => {
       void resumer.attach(bind(paseo));
       void resumer.forget(event.agent.id).catch(report);
+      void switcher.archived(event.agent.id).catch(report);
     }),
     server.addHook("agent.permission.before", async (_event, { paseo }) => void resumer.attach(bind(paseo))),
     server.addHook("agent.create.after", async (_event, { paseo }) => void resumer.attach(bind(paseo))),
@@ -131,7 +157,21 @@ export default function contribute(server: PluginServerContext) {
     void resumer.attach(host);
     return resumer.resumeNow(host, agentId, { id, dueAt });
   });
-  const timer = setInterval(() => void resumer.tick().catch(report), TICK_MS);
+  server.handle(listSwitchesRpc, async (_input, { paseo }) => switcher.list(bind(paseo)));
+  server.handle(switchChoicesRpc, async (_input, { paseo }) => switcher.choices(bind(paseo)));
+  server.handle(modelLimitRpc, async ({ agentId, provider, model }, { paseo }) => switcher.modelLimit(bind(paseo), agentId, { provider, model }));
+  server.handle(scheduleSwitchRpc, async ({ agentId, target, dueAt }, { paseo }) => switcher.schedule(bind(paseo), agentId, target, dueAt));
+  server.handle(moveSwitchRpc, async ({ agentId, id, dueAt }, { paseo }) => {
+    bind(paseo);
+    return switcher.move(agentId, id, dueAt);
+  });
+  server.handle(cancelSwitchRpc, async ({ agentId, id }) => ({ canceled: await switcher.cancel(agentId, id) }));
+  server.handle(dismissOfferRpc, async ({ agentId }) => {
+    await switcher.dismissOffer(agentId);
+    return {};
+  });
+  // A switch goes first: when the current model and the target are due together, the user asked for the target.
+  const timer = setInterval(() => void switcher.tick().then(() => resumer.tick()).catch(report), TICK_MS);
 
   return () => {
     clearInterval(timer);

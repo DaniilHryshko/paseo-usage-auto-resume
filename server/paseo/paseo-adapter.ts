@@ -55,6 +55,10 @@ export function createPaseoBinder(): (raw: RawPaseo) => Paseo {
       page: { limit: 200 },
     }),
     providers: () => raw.providers.snapshot(),
+    async recentChats() {
+      const { entries } = await raw.agents.list({ sort: [{ key: "updated_at", direction: "desc" }], page: { limit: 60 } });
+      return entries.map(({ agent }) => agent);
+    },
     async labels() {
       let snapshot;
       try {

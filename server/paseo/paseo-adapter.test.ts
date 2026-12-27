@@ -70,6 +70,9 @@ const OPERATIONS: { [K in keyof Paseo]: Operation } = {
   },
   configuration: { ask: (paseo) => paseo.configuration(), call: ["config"], given: CONFIG, made: CONFIG, failed: "rejects" },
   scanCandidates: { ask: (paseo) => paseo.scanCandidates(), call: ["list", LIST], given: PAGE, made: PAGE, failed: "rejects" },
+  recentChats: {
+    ask: (paseo) => paseo.recentChats(), call: ["list", { sort: [{ key: "updated_at", direction: "desc" }], page: { limit: 60 } }], given: PAGE, made: [AGENT], failed: "rejects",
+  },
   providers: { ask: (paseo) => paseo.providers(), call: ["providers"], given: SNAPSHOT, made: SNAPSHOT, failed: "rejects" },
   labels: { ask: (paseo) => paseo.labels(), call: ["providers"], given: SNAPSHOT, made: new Map([["codex", "Codex Work"]]), failed: () => new Map() },
   sendContinue: {

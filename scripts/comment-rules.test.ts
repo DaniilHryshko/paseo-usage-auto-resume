@@ -24,7 +24,7 @@ test("the rules hold in every folder and for every kind of file", async () => {
 test("a comment may not carry work history, but may name a color or another repository's issue", async () => {
   for (const text of [
     "Takes 30 seconds (#270).", "Moved in PR 5b.", "Changed in PR #12.", "외부 리뷰 2회차 지적.", "Fixed in review round 2.",
-    "See babo-jeonguk/paseo-usage-auto-resume#270.", "See https://github.com/babo-jeonguk/paseo-usage-auto-resume/pull/12.",
+    "See DaniilHryshko/paseo-usage-auto-resume#270.", "See https://github.com/DaniilHryshko/paseo-usage-auto-resume/pull/12.",
   ]) assert.deepEqual(await reported(`// ${text}\n`), ["no-history-comment 1"], text);
   for (const text of [
     "The background is #fff.", "There is no openat (nodejs/node#31110).", "See https://github.com/nodejs/node/issues/31110.",

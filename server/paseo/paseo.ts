@@ -11,6 +11,23 @@ export type AgentRead =
 
 export type SendResult = { sent: true } | { sent: false; cause: unknown };
 
+export interface ProviderEntry {
+  readonly provider: string;
+  readonly label?: string | null;
+  readonly enabled?: boolean;
+  readonly status?: string;
+  readonly models?: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly isSelectable?: boolean;
+    readonly thinkingOptions?: ReadonlyArray<{ readonly id: string; readonly label: string }>;
+    readonly defaultThinkingOptionId?: string;
+  }>;
+  readonly modes?: ReadonlyArray<{ readonly id: string; readonly label: string }>;
+  readonly defaultModeId?: string | null;
+  readonly shownModels?: readonly string[];
+}
+
 export interface Paseo {
   agent(agentId: string): Promise<AgentRead>;
   tail(agentId: string): Promise<AgentTimelineEntry[]>;
@@ -21,7 +38,9 @@ export interface Paseo {
   isBackground(agent: Pick<PaseoAgent, "background" | "workspaceId">): Promise<boolean>;
   configuration(): Promise<{ readonly config: DaemonConfig }>;
   scanCandidates(): Promise<{ readonly entries: ReadonlyArray<{ readonly agent: PaseoAgent }> }>;
-  providers(): Promise<{ readonly entries: ReadonlyArray<{ provider: string; label?: string | null; enabled?: boolean }> }>;
+  providers(): Promise<{ readonly entries: ReadonlyArray<ProviderEntry> }>;
+  /** The latest conversations in any state, for the user to pick one. */
+  recentChats(): Promise<readonly PaseoAgent[]>;
   labels(): Promise<Map<string, string>>;
   /**
    * Paseo's `send` must be called before the first `await`, so that nothing can change between the caller's last check

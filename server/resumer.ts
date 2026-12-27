@@ -64,6 +64,8 @@ export function createResumer(options: {
   readResumeSettings?: () => Promise<ResumeSettings | null>;
   readSubscription?: SubscriptionReader;
   readCodexConfig?: CodexConfigReader;
+  /** Called for each usage limit that got a reservation, with the agent as it was at the stop. */
+  onLimit?: (agent: PaseoAgent, resetAt: string | null) => void;
 }) {
   const history: HistoryStore = options.history ?? { list: async () => [], append: async () => {} };
   const now = options.now ?? (() => new Date());
@@ -251,6 +253,7 @@ export function createResumer(options: {
       admitted.guard,
       titleOf(agent),
     );
+    if (written && !overload) options.onLimit?.(agent, written.resetAt);
     if (written) await settingsRetirement.afterPlan(written);
   }
 

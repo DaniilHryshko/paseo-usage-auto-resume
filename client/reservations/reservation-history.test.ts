@@ -28,6 +28,7 @@ test("every recorded result reads as one line", () => {
     ["canceled", "provider_off", "Canceled · provider turned off"],
     ["canceled", "background_off", "Canceled · background agents turned off"],
     ["canceled", "subagent", "Canceled · subagent managed by parent"],
+    ["canceled", "already_on_model", "Canceled · already on this model"],
     ["canceled", "unsupported_cli", "Canceled · unsupported CLI"],
     ["canceled", undefined, "Canceled"],
   ];

@@ -97,7 +97,7 @@ export const HistoryReasonSchema = z.enum([
   "turn_started", "new_message", "turn_finished", "agent_missing", "archived",
   "provider_changed", "model_changed", "agent_busy", "permission",
   "account_changed", "api_route", "provider_off", "background_off", "unsupported_cli", "overload_off",
-  "subagent",
+  "subagent", "already_on_model",
   "attempts", "retries", "overload_retries",
 ]);
 
@@ -133,6 +133,8 @@ export const HistoryEntrySchema = z.object({
   reason: HistoryReasonSchema.optional(),
   title: z.string().nullable(),
   trigger: z.enum(["manual"]).optional(),
+  /** The model a conversation was moved to. Only a scheduled model switch has it. */
+  model: z.string().optional(),
 });
 
 export type HistoryEntry = z.infer<typeof HistoryEntrySchema>;
