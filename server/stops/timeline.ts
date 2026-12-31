@@ -10,6 +10,18 @@ export function isNotificationOnlyTurn(timeline: readonly AgentTimelineEntry[], 
     item.metadata?.synthetic === true && item.metadata?.source === "claude_task_notification");
 }
 
+// Claude can consume a background task notification without emitting a timeline row.
+// The previous turn then ends in an empty assistant placeholder at the quota stop.
+// Never infer this from a timer alone or ignore later work, even without turn IDs.
+export function emptyNotificationTail(entries: readonly AgentTimelineEntry[], stoppedAt: string): boolean {
+  const stop = Date.parse(stoppedAt);
+  const rows = entries.filter(({ item }) => item.type !== "plugin");
+  const last = rows.at(-1);
+  if (!last || last.item.type !== "assistant_message" || last.item.text.trim()) return false;
+  const age = stop - Date.parse(last.timestamp);
+  return age >= 0 && age <= 10_000 && rows.every(row => Date.parse(row.timestamp) <= stop);
+}
+
 export interface TurnEvidence {
   readonly outcome: PluginTurnOutcome;
   /**

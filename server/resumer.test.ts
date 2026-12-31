@@ -406,6 +406,25 @@ function taskNotification(turnId: string): AgentTimelineItem {
   return item;
 }
 
+test("Claude can finish a background notification without emitting its timeline row", async () => {
+  const { api, sent, resumer } = await setup({ m1: { provider: "claude" } });
+  await resumer.onTurnEnded(turnEnded("m1", "claude", failed(CLAUDE_LIMIT)), api);
+  const before = await store.list();
+  assert.equal(before.length, 1);
+  clock = new Date(clock.getTime() + 8000);
+  const blank: AgentTimelineItem = { type: "assistant_message", text: "" };
+  rowTimes.set(blank, new Date(clock.getTime() - 9000).toISOString());
+  const end = turnEnded("m1", "claude", { kind: "completed" }, [
+    inTurn("foreground-turn-4", { type: "assistant_message", text: "Working" }), blank,
+  ]);
+  await resumer.onTurnEnded({ ...end, turnId: "autonomous-turn-5" }, api);
+  assert.deepEqual(await store.list(), before);
+  clock = new Date(before[0]!.dueAt);
+  await resumer.tick();
+  await resumer.tick();
+  assert.equal(sent.length, 1);
+});
+
 test("a Claude background command notification alone leaves the original continue due", async () => {
   const { api, sent, resumer } = await setup({ m1: { provider: "claude" } });
   const notice = claudeNotice(CLAUDE_LIMIT);
@@ -679,15 +698,17 @@ test("a snapshot read before a message was recorded never cancels the reservatio
   assert.deepEqual(await recorded(), []);
 });
 
-test("a turn the user stopped still cancels for a message recorded after it started", async () => {
+test("a manual interruption cancels a pending resume even without a new message", async () => {
   const { api, resumer, agents } = await setup({ a1: { provider: "codex" } });
   await resumer.onTurnEnded(turnEnded("a1", "codex", failed(CODEX_LIMIT)), api);
   await resumer.onTurnEnded(turnEnded("a1", "codex", { kind: "canceled", reason: "interrupted" }), api);
-  assert.equal((await store.list()).length, 1, "a stopped turn alone changes nothing");
+  assert.deepEqual(await store.list(), []);
+  assert.deepEqual(await recorded(), ["a1 canceled/turn_finished"]);
+  await resumer.onTurnEnded(turnEnded("a1", "codex", failed(CODEX_LIMIT)), api);
   agents.set("a1", { provider: "codex", lastUserMessageAt: "2026-10-06T03:30:00.000Z" });
   await resumer.onTurnEnded(turnEnded("a1", "codex", { kind: "canceled", reason: "interrupted" }), api);
   assert.deepEqual(await store.list(), []);
-  assert.deepEqual(await recorded(), ["a1 canceled/new_message"]);
+  assert.equal((await recorded()).at(-1), "a1 canceled/new_message");
 });
 
 function inTurn(turnId: string, item: AgentTimelineItem): AgentTimelineItem {

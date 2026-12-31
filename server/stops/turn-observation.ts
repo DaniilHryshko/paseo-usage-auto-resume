@@ -12,7 +12,7 @@ import type { AtWrite, Observation, SessionFreshness } from "../session/session-
 import type { StoredReservations } from "../reservations/stored-reservations";
 import type { ResumeJob } from "../reservations/reservation-row";
 import { isSubagent } from "../paseo/subagent";
-import { isNotificationOnlyTurn, liveTurnView } from "./timeline";
+import { emptyNotificationTail, isNotificationOnlyTurn, liveTurnView } from "./timeline";
 
 type TurnEnded = PluginHookEvents["agent.turn.after"];
 
@@ -298,6 +298,11 @@ export function createLiveTurns(deps: {
       verdict = typeof judged === "function"
         ? await overloadCheck(paseo, event, judged, overloadRetry, evidence.stale ? () => {} : noteStop)
         : judged;
+      if (verdict.kind === "finished" && provider === "claude" && seenRow?.state === "pending" &&
+          seenRow.provider === provider && !seenRow.kind && seenRow.stoppedAt &&
+          emptyNotificationTail(entries, seenRow.stoppedAt)) {
+        verdict = { kind: "notification-only" };
+      }
     }
     const stopVerdict = verdict.kind === "limit" || verdict.kind === "overload" ? verdict : null;
     const kind: TurnEvent = verdict.kind;

@@ -99,7 +99,7 @@ test("a turn end pays only for the reads its reservation and evidence need", asy
   const cases: Array<[name: string, row: ResumeJob | null, script: World, end: Parameters<Awaited<ReturnType<typeof world>>["ended"]>, trace: string[]]> = [
     ["canceled, nothing reserved", null, {}, [{ kind: "canceled", reason: "interrupted" }], []],
     ["canceled, sent", job({ state: "sent" }), {}, [{ kind: "canceled", reason: "interrupted" }], []],
-    ["canceled, pending", job(), {}, [{ kind: "canceled", reason: "interrupted" }], ["agent"]],
+    ["canceled, pending", job(), {}, [{ kind: "canceled", reason: "interrupted" }], ["agent", "jobs", "history"]],
     ["subagent, nothing reserved", null, {}, [completed, sub], []],
     ["subagent, sending", job({ state: "sending" }), {}, [completed, sub], []],
     ["subagent, pending", job(), {}, [completed, sub], ["agent", "tail", "labs", "agent", "jobs", "history"]],

@@ -53,7 +53,7 @@ export function turnAction(row: ResumeJob | null, agent: PaseoAgent | null, even
   const schedules = event === "limit" || event === "overload";
   if (row?.state === "pending") {
     if (agent && hasNewMessage(agent, row)) return { cancel: NEW_MESSAGE, schedules };
-    if (event === "finished") return { cancel: TURN_FINISHED };
+    if (event === "finished" || event === "stopped") return { cancel: TURN_FINISHED };
     return { schedules: event === "overload" && row.provider === provider ? false : schedules };
   }
   // A finished turn must not clear a `sending` row: that row is the claim that keeps a second continue from being sent.

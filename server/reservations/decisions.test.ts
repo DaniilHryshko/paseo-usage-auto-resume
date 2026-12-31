@@ -31,12 +31,12 @@ test("turn events: a new message cancels a pending reservation first, and a limi
   assert.equal(turnAction(job(), message, "limit", "codex").schedules, true);
 });
 
-test("turn events without a new message: only a finished turn ends a pending reservation", () => {
+test("turn events without a new message: a finished or stopped turn ends a pending reservation", () => {
   const idle = agent();
   assert.deepEqual(turnAction(job(), idle, "started", "codex"), { schedules: false });
   assert.equal(reason(turnAction(job(), idle, "finished", "codex")), "turn_finished");
   assert.deepEqual(turnAction(job(), idle, "failed", "codex"), { schedules: false }, "a failure without a limit is not progress");
-  assert.deepEqual(turnAction(job(), idle, "stopped", "codex"), { schedules: false });
+  assert.equal(reason(turnAction(job(), idle, "stopped", "codex")), "turn_finished");
   assert.deepEqual(turnAction(job(), idle, "limit", "codex"), { schedules: true });
 });
 

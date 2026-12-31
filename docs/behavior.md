@@ -87,11 +87,11 @@ The table assumes the same provider, no new message and an eligible stop. See [r
 | A turn delivers only Claude task notifications | kept | kept | — |
 | A turn finishes | canceled as a finished turn | cleared, unrecorded | — |
 | A turn fails without a limit | kept | kept | — |
-| A turn is stopped | kept | kept | — |
+| A turn is stopped | canceled as a finished turn | kept | — |
 | A turn stops at a limit | planned again as a limit reservation, below | a new limit reservation, one more continue counted | a new limit reservation |
 | A turn ends with a detected provider overload (Labs on) | kept without counting or resampling its time | next overload stage, one more continue counted, or give up at a bound | first overload stage |
 
-A completed turn counts as notification-only when its nonblank turn ID matches the last group of provider rows in the timeline tail. Ignore plugin rows. There must be a preceding provider row before the first match so the turn does not appear to start at the cut. From the first match onward, every provider row must carry that same ID and be a `task_notification` tool call with `metadata.synthetic` set to `true` and `metadata.source` set to `claude_task_notification`. Otherwise the usual turn-end rules apply.
+A completed turn counts as notification-only when its nonblank turn ID matches the last group of provider rows in the timeline tail. Ignore plugin rows. There must be a preceding provider row before the first match so the turn does not appear to start at the cut. From the first match onward, every provider row must carry that same ID and be a `task_notification` tool call with `metadata.synthetic` set to `true` and `metadata.source` set to `claude_task_notification`. Claude can also deliver a background notification without recording it. Keep a pending Claude quota reservation if the last provider row is a blank assistant placeholder within ten seconds before the recorded stop and no provider row is newer than the stop. A newer user message still cancels it. Otherwise the usual turn-end rules apply.
 
 ### Replanning
 
