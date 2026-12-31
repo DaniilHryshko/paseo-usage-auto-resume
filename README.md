@@ -1,3 +1,5 @@
+**English** · [Русский](README.ru.md)
+
 # Usage Auto Resume
 
 **Let Auto Resume handle the wait for usage limits to reset.**
